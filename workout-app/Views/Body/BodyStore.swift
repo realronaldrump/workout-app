@@ -3,7 +3,8 @@ import Foundation
 
 nonisolated struct BodyWeighIn: Codable, Identifiable, Equatable, Sendable {
     nonisolated enum HealthAction: String, Codable, Sendable {
-        case noteOnly
+        // Accepted when decoding older logs and backups, then discarded.
+        case legacyAnnotation = "noteOnly"
         case deleted
     }
 
@@ -11,8 +12,15 @@ nonisolated struct BodyWeighIn: Codable, Identifiable, Equatable, Sendable {
     let timestamp: Date
     let pounds: Double
     let isHealthCorrection: Bool
-    var note: String?
-    var healthAction: HealthAction?
+    let healthAction: HealthAction?
+
+    init(id: UUID, timestamp: Date, pounds: Double, isHealthCorrection: Bool, healthAction: HealthAction? = nil) {
+        self.id = id
+        self.timestamp = timestamp
+        self.pounds = pounds
+        self.isHealthCorrection = isHealthCorrection
+        self.healthAction = healthAction
+    }
 
     var sample: BodyRawSample { BodyRawSample(id: id, timestamp: timestamp, value: pounds) }
     var overridesHealthReading: Bool { isHealthCorrection && healthAction == nil }
@@ -82,7 +90,7 @@ final class BodyStore: ObservableObject {
         weighIns[id]
     }
 
-    func saveWeighIn(pounds: Double, at timestamp: Date, editing reading: BodyRawSample?, note: String? = nil) throws {
+    func saveWeighIn(pounds: Double, at timestamp: Date, editing reading: BodyRawSample?) throws {
         guard BodyTrendEngine.isPlausible(pounds, kind: .weight) else { throw BodyWeighInError.invalidWeight }
         guard timestamp.timeIntervalSinceReferenceDate.isFinite, timestamp <= Date() else {
             throw BodyWeighInError.invalidDate
@@ -91,20 +99,15 @@ final class BodyStore: ObservableObject {
         let id = reading?.id ?? UUID()
         let existing = weighIns[id]
         let fromHealth = existing?.isHealthCorrection ?? (reading != nil)
-        let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? existing?.note
-        var entry = BodyWeighIn(
+        let entry = BodyWeighIn(
             id: id,
             timestamp: timestamp,
             pounds: pounds,
-            isHealthCorrection: fromHealth,
-            note: trimmedNote?.isEmpty == true ? nil : trimmedNote
+            isHealthCorrection: fromHealth
         )
         let original = healthWeights.first(where: { $0.id == id }) ?? (existing?.overridesHealthReading == true ? nil : reading)
-        if fromHealth, entry.sample == original {
-            entry.healthAction = .noteOnly
-        }
         var updated = weighIns
-        updated[id] = entry.healthAction == .noteOnly && entry.note == nil ? nil : entry
+        updated[id] = fromHealth && entry.sample == original ? nil : entry
         try commit(updated)
     }
 
@@ -129,9 +132,8 @@ final class BodyStore: ObservableObject {
     func restoreHealthWeighIn(id: UUID) throws {
         try readLogIfNeeded()
         var updated = weighIns
-        guard var entry = updated[id], entry.overridesHealthReading else { return }
-        entry.healthAction = .noteOnly
-        updated[id] = entry.note == nil ? nil : entry
+        guard updated[id]?.overridesHealthReading == true else { return }
+        updated[id] = nil
         try commit(updated)
     }
 
@@ -144,7 +146,7 @@ final class BodyStore: ObservableObject {
         guard !entries.isEmpty else { return 0 }
         try readLogIfNeeded()
         var updated = weighIns
-        for entry in entries where entry.isValid && updated[entry.id] == nil {
+        for entry in entries where entry.healthAction != .legacyAnnotation && entry.isValid && updated[entry.id] == nil {
             updated[entry.id] = entry
         }
         let inserted = updated.count - weighIns.count
@@ -174,9 +176,15 @@ final class BodyStore: ObservableObject {
         if let fileURL {
             do {
                 let data = try Data(contentsOf: fileURL)
-                let entries = try JSONDecoder().decode([BodyWeighIn].self, from: data)
+                let decoded = try JSONDecoder().decode([BodyWeighIn].self, from: data)
+                let entries = decoded.filter { $0.healthAction != .legacyAnnotation }
                 guard entries.allSatisfy(\.isValid) else { throw BodyWeighInError.unreadableLog }
                 weighIns = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+                let records = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+                if entries.count != decoded.count || records?.contains(where: { $0.keys.contains("note") }) == true {
+                    // Keep a readable log available if iOS temporarily prevents writing.
+                    try? writeLog(weighIns, to: fileURL)
+                }
             } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
                 // The first launch has no saved weigh-ins.
             } catch {
@@ -189,12 +197,16 @@ final class BodyStore: ObservableObject {
 
     private func commit(_ updated: [UUID: BodyWeighIn]) throws {
         if let fileURL {
-            let data = try JSONEncoder().encode(updated.values.sorted { $0.timestamp < $1.timestamp })
-            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: fileURL, options: [.atomic, .completeFileProtection])
+            try writeLog(updated, to: fileURL)
         }
         weighIns = updated
         publishWeight()
+    }
+
+    private func writeLog(_ entries: [UUID: BodyWeighIn], to fileURL: URL) throws {
+        let data = try JSONEncoder().encode(entries.values.sorted { $0.timestamp < $1.timestamp })
+        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: fileURL, options: [.atomic, .completeFileProtection])
     }
 
     private func publishWeight() {
@@ -209,10 +221,7 @@ final class BodyStore: ObservableObject {
         weighIns: [UUID: BodyWeighIn]
     ) -> BodySeries {
         let savedReadings = weighIns.values.filter { $0.healthAction == nil }
-        let healthReadings = healthWeights.filter { reading in
-            guard let saved = weighIns[reading.id] else { return true }
-            return saved.healthAction == .noteOnly
-        }
+        let healthReadings = healthWeights.filter { weighIns[$0.id] == nil }
         return BodyTrendEngine.build(
             samples: healthReadings + savedReadings.map(\.sample),
             kind: .weight,

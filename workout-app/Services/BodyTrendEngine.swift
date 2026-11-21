@@ -45,7 +45,7 @@ nonisolated struct BodyRate: Sendable, Equatable {
 }
 
 nonisolated struct BodyLogbookEntry: Identifiable, Sendable {
-    nonisolated enum Milestone: Sendable, Equatable {
+    nonisolated enum Milestone: Sendable, Hashable {
         case high
         case low
     }
@@ -56,6 +56,7 @@ nonisolated struct BodyLogbookEntry: Identifiable, Sendable {
     let previousLower: BodyTrendDay?
     let previousHigher: BodyTrendDay?
     let milestone: Milestone?
+    let comparisonMilestone: Milestone?
 
     var id: Int { day.dayIndex }
 }
@@ -268,6 +269,8 @@ nonisolated struct BodySeries: Sendable {
 
         var lows: [(day: BodyTrendDay, weight: Int)] = []
         var highs: [(day: BodyTrendDay, weight: Int)] = []
+        var priorWeight: Int?
+        var lastHighlight: [BodyLogbookEntry.Milestone: Int] = [:]
         return days.compactMap { day in
             guard let reading = day.reading else { return nil }
             let weight = Int((reading * 10).rounded())
@@ -277,6 +280,21 @@ nonisolated struct BodySeries: Sendable {
             defer {
                 lows.append((day, weight))
                 highs.append((day, weight))
+                priorWeight = weight
+            }
+
+            let previousLower = lows.last?.day
+            let previousHigher = highs.last?.day
+            let record = milestones[day.dayIndex]
+            var highlight: BodyLogbookEntry.Milestone?
+            if record == nil, let priorWeight, weight != priorWeight {
+                let direction: BodyLogbookEntry.Milestone = weight < priorWeight ? .low : .high
+                let comparison = direction == .low ? previousLower : previousHigher
+                if let comparison, day.dayIndex - comparison.dayIndex >= 30,
+                   lastHighlight[direction].map({ day.dayIndex - $0 >= 14 }) ?? true {
+                    highlight = direction
+                    lastHighlight[direction] = day.dayIndex
+                }
             }
 
             let recent = recordedDays(since: day.dayIndex - 6, through: day.dayIndex).compactMap(\.reading)
@@ -284,9 +302,10 @@ nonisolated struct BodySeries: Sendable {
                 day: day,
                 weeklyChange: logbookRate(through: day.dayIndex),
                 sevenDayAverage: recent.count >= 2 ? recent.reduce(0, +) / Double(recent.count) : nil,
-                previousLower: lows.last?.day,
-                previousHigher: highs.last?.day,
-                milestone: milestones[day.dayIndex]
+                previousLower: previousLower,
+                previousHigher: previousHigher,
+                milestone: record,
+                comparisonMilestone: highlight
             )
         }
     }

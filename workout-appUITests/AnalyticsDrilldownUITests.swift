@@ -358,7 +358,7 @@ final class AnalyticsDrilldownUITests: XCTestCase {
         XCTAssertTrue(element("body-measurement-history").waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Moving avg."].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Weekly rate, lb/week"].exists)
-        XCTAssertTrue(app.staticTexts["Notes"].exists)
+        XCTAssertFalse(app.staticTexts["Notes"].exists)
         attachScreenshot(named: "Weigh-in Log")
         app.buttons["More stats"].tap()
         XCTAssertTrue(app.staticTexts["7-day average"].exists)
@@ -371,6 +371,21 @@ final class AnalyticsDrilldownUITests: XCTestCase {
         )).firstMatch
         scrollUntilVisible(milestone)
         XCTAssertTrue(milestone.isHittable)
+
+        let month = app.buttons.matching(identifier: "body-weigh-in-month").firstMatch
+        scrollUntilVisible(month)
+        XCTAssertTrue(month.isHittable)
+        let monthTitle = month.label
+        month.tap()
+        XCTAssertTrue(element("body-month-detail").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars[monthTitle].exists)
+        attachScreenshot(named: "Monthly Weigh-ins")
+        let reading = app.buttons.matching(identifier: "body-edit-recorded-weigh-in").firstMatch
+        scrollUntilVisible(reading)
+        XCTAssertTrue(reading.isHittable)
+        reading.tap()
+        XCTAssertTrue(app.textFields["body-weigh-in-value"].waitForExistence(timeout: 5))
+        XCTAssertFalse(element("body-weigh-in-note").exists)
     }
 
     func testWeightTrackingCanContinueAfterClearingAGoal() {
@@ -444,15 +459,7 @@ final class AnalyticsDrilldownUITests: XCTestCase {
         XCTAssertEqual(latest.label, originalLabel)
 
         latest.tap()
-        let note = element("body-weigh-in-note")
-        XCTAssertTrue(note.waitForExistence(timeout: 5))
-        note.tap()
-        note.typeText("After lifting")
-        app.buttons["body-save-weigh-in"].tap()
-        XCTAssertTrue(latest.waitForExistence(timeout: 5))
-        XCTAssertEqual(latest.label, originalLabel)
-        latest.tap()
-        XCTAssertEqual(note.value as? String, "After lifting")
+        XCTAssertFalse(element("body-weigh-in-note").exists)
         let delete = app.buttons["Delete weigh-in"]
         scrollUntilVisible(delete)
         XCTAssertTrue(delete.isHittable)

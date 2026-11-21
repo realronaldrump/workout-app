@@ -22,6 +22,7 @@ struct BodyTrendChart: View {
     private let gaps: [BodyTrendGap]
     private let yDomain: ClosedRange<Double>
     private let goalInView: Bool
+    private let xAxisDateFormat: Date.FormatStyle?
 
     init(
         series: BodySeries,
@@ -31,6 +32,7 @@ struct BodyTrendChart: View {
         workoutDays: [Date],
         tint: Color,
         height: CGFloat = 240,
+        xAxisDateFormat: Date.FormatStyle? = nil,
         selection: Binding<BodyTrendDay?>
     ) {
         self.series = series
@@ -40,6 +42,7 @@ struct BodyTrendChart: View {
         self.workoutDays = workoutDays
         self.tint = tint
         self.height = height
+        self.xAxisDateFormat = xAxisDateFormat
         _selection = selection
 
         let visible = series.gridDays(in: domain)
@@ -346,6 +349,7 @@ struct BodyTrendChart: View {
     // MARK: Labels
 
     private var xAxisFormat: Date.FormatStyle {
+        if let xAxisDateFormat { return xAxisDateFormat }
         let span = domain.upperBound.timeIntervalSince(domain.lowerBound) / 86_400
         if span <= 45 { return .dateTime.month(.abbreviated).day() }
         if span <= 400 { return .dateTime.month(.abbreviated) }

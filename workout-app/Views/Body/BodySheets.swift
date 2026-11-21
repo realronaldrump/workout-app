@@ -201,8 +201,7 @@ struct BodyDayDetail: View {
     }
 
     private func dayContent(_ day: BodyTrendDay) -> some View {
-        let readings = series.readings(on: day)
-        return VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(BodyFormat.weekdayDate(day.day))
                     .font(Theme.Typography.screenTitle)
@@ -212,19 +211,35 @@ struct BodyDayDetail: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
             }
 
-            VStack(spacing: 0) {
-                ForEach(Array(readings.enumerated()), id: \.element.id) { index, reading in
-                    Button {
-                        editRequest = .edit(reading)
-                    } label: {
-                        readingRow(reading, isRepresentative: readings.count > 1 && reading.id == day.readingID)
-                            .ledgerRow(showsRule: index > 0, verticalPadding: Theme.Spacing.sm)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityHint("Edit this weigh-in")
+            BodyReadingList(readings: series.readings(on: day), representative: day.readingID) {
+                editRequest = .edit($0)
+            }
+        }
+    }
+}
+
+private struct BodyReadingList: View {
+    let readings: [BodyRawSample]
+    let representative: UUID?
+    let onEdit: (BodyRawSample) -> Void
+
+    @EnvironmentObject private var store: BodyStore
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(readings.enumerated()), id: \.element.id) { index, reading in
+                Button {
+                    onEdit(reading)
+                } label: {
+                    readingRow(reading, isRepresentative: readings.count > 1 && reading.id == representative)
+                        .ledgerRow(showsRule: index > 0, verticalPadding: Theme.Spacing.sm)
+                        .frame(minHeight: Theme.Layout.minimumTapTarget)
+                        .contentShape(.rect)
                 }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityHint("Edit this weigh-in")
+                .accessibilityIdentifier("body-edit-recorded-weigh-in")
             }
         }
     }
@@ -245,11 +260,6 @@ struct BodyDayDetail: View {
                 Text(isRepresentative ? "\(source) · Used in average" : source)
                     .font(Theme.Typography.caption)
                     .foregroundStyle(Theme.Colors.textSecondary)
-                if let note = entry?.note {
-                    Text(note)
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                }
             }
             Spacer(minLength: Theme.Spacing.sm)
             Text(BodyFormat.weight(reading.value))
@@ -260,6 +270,107 @@ struct BodyDayDetail: View {
                 .accessibilityHidden(true)
         }
         .foregroundStyle(Theme.Colors.textPrimary)
+    }
+}
+
+// MARK: - Month
+
+private struct BodyMonthDetail: View {
+    let start: Date
+
+    @EnvironmentObject private var store: BodyStore
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var selection: BodyTrendDay?
+    @State private var editRequest: BodyWeighInRequest?
+
+    var body: some View {
+        ScrollView {
+            let series = store.weight
+            if let month = series.calendar.dateInterval(of: .month, for: start) {
+                let readings = series.readings.filter { $0.timestamp >= month.start && $0.timestamp < month.end }
+                if readings.isEmpty {
+                    ContentUnavailableView("No weigh-ins this month", systemImage: "scalemass")
+                } else {
+                    monthContent(month, series: series, readings: readings)
+                        .padding(.horizontal, Theme.Layout.screenGutter)
+                        .padding(.vertical, Theme.Spacing.md)
+                        .contentColumn()
+                }
+            }
+        }
+        .background(AdaptiveBackground())
+        .navigationTitle(start.formatted(.dateTime.month(.wide).year()))
+        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityIdentifier("body-month-detail")
+        .sheet(item: $editRequest) { request in
+            BodyWeighInEditor(request: request)
+        }
+        .onChange(of: store.snapshot.revision) { _, _ in selection = nil }
+    }
+
+    private func monthContent(_ month: DateInterval, series: BodySeries, readings: [BodyRawSample]) -> some View {
+        let groups = Dictionary(grouping: readings) { series.calendar.startOfDay(for: $0.timestamp) }
+        let dates = groups.keys.sorted(by: >)
+
+        return LazyVStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+            if let lastDay = series.calendar.date(byAdding: .day, value: -1, to: month.end) {
+                BodyTrendChart(
+                    series: series,
+                    domain: month.start...lastDay,
+                    showsReadings: true,
+                    goal: nil,
+                    workoutDays: [],
+                    tint: BodyFormat.weightTint,
+                    height: 180,
+                    xAxisDateFormat: .dateTime.day(),
+                    selection: $selection
+                )
+                .padding(Theme.Spacing.md)
+                .softCard()
+            }
+
+            if let low = readings.map(\.value).min(), let high = readings.map(\.value).max(),
+               let stats = series.stats(in: month) {
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.md))
+                    : AnyLayout(HStackLayout(spacing: Theme.Spacing.md))
+                layout {
+                    monthMetric("Lowest", value: low)
+                    monthMetric("Highest", value: high)
+                    monthMetric("Daily average", value: stats.average)
+                }
+            }
+
+            ForEach(dates, id: \.self) { date in
+                if let dayReadings = groups[date] {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                        Text(BodyFormat.weekdayDate(date, calendar: series.calendar))
+                            .font(Theme.Typography.headline)
+                            .accessibilityAddTraits(.isHeader)
+                        BodyReadingList(
+                            readings: dayReadings,
+                            representative: series.gridDay(at: series.dayIndex(for: date))?.readingID
+                        ) {
+                            editRequest = .edit($0)
+                        }
+                    }
+                    .padding(Theme.Spacing.md)
+                    .softCard(cornerRadius: Theme.CornerRadius.large)
+                }
+            }
+        }
+        .foregroundStyle(Theme.Colors.textPrimary)
+    }
+
+    private func monthMetric(_ title: String, value: Double) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            Text(title)
+                .font(Theme.Typography.caption)
+                .foregroundStyle(Theme.Colors.textSecondary)
+            Text(BodyFormat.weight(value)).font(Theme.Typography.title3)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -398,10 +509,25 @@ struct BodyReadingsLog: View {
     private func monthCard(_ month: Month) -> some View {
         let shape = RoundedRectangle(cornerRadius: Theme.CornerRadius.large)
         return VStack(alignment: .leading, spacing: 0) {
-            Text(month.start.formatted(.dateTime.month(.wide).year()))
-                .font(Theme.Typography.title4)
+            NavigationLink {
+                BodyMonthDetail(start: month.start)
+            } label: {
+                HStack {
+                    Text(month.start.formatted(.dateTime.month(.wide).year()))
+                        .font(Theme.Typography.title4)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(Theme.Typography.captionBold)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .accessibilityHidden(true)
+                }
                 .padding(.vertical, Theme.Spacing.md)
-                .accessibilityAddTraits(.isHeader)
+                .frame(minHeight: Theme.Layout.minimumTapTarget)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("body-weigh-in-month")
 
             Rectangle().fill(Theme.Colors.rule).frame(height: 1)
 
@@ -411,17 +537,16 @@ struct BodyReadingsLog: View {
             }
 
             ForEach(Array(month.entries.enumerated()), id: \.element.id) { index, entry in
-                let note = entry.day.readingID.flatMap { store.savedWeighIn(id: $0)?.note }
                 NavigationLink {
                     BodyDayDetail(date: entry.day.day)
                 } label: {
-                    entryRow(entry, hasNote: note != nil)
+                    entryRow(entry)
                         .ledgerRow(showsRule: index > 0, verticalPadding: Theme.Spacing.sm)
                         .frame(minHeight: Theme.Layout.minimumTapTarget)
                         .contentShape(.rect)
                 }
                 .buttonStyle(PressableCardButtonStyle())
-                .accessibilityLabel(entryLabel(entry, note: note))
+                .accessibilityLabel(entryLabel(entry))
             }
         }
         .foregroundStyle(Theme.Colors.textPrimary)
@@ -439,7 +564,6 @@ struct BodyReadingsLog: View {
                 column(Text("Weight\n(lb)"))
                 column(Text("Moving\navg.").accessibilityLabel("Moving avg."))
                 column(Text("Rate\n(lb/week)").accessibilityLabel("Weekly rate, lb/week"))
-                Text("Notes").frame(width: 34)
             case .stats:
                 column(Text("Lowest\nsince").accessibilityLabel("Lowest since"))
                 column(Text("Highest\nsince").accessibilityLabel("Highest since"))
@@ -453,7 +577,24 @@ struct BodyReadingsLog: View {
     }
 
     @ViewBuilder
-    private func entryRow(_ entry: BodyLogbookEntry, hasNote: Bool) -> some View {
+    private func entryRow(_ entry: BodyLogbookEntry) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            entryValues(entry)
+            if page == .overview,
+               let direction = entry.milestone ?? entry.comparisonMilestone,
+               let title = comparisonLabel(entry, direction: direction) {
+                Label(title, systemImage: "flag.fill")
+                    .font(Theme.Typography.caption2Bold)
+                    .foregroundStyle(tint(direction))
+                    .padding(.horizontal, Theme.Spacing.sm)
+                    .padding(.vertical, Theme.Spacing.xs)
+                    .background(tint(direction).opacity(0.12), in: Capsule())
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func entryValues(_ entry: BodyLogbookEntry) -> some View {
         let day = entry.day
         if dynamicTypeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
@@ -462,10 +603,6 @@ struct BodyReadingsLog: View {
                 case .overview:
                     Text("Weight \(numberText(day.reading)) lb · Moving average \(BodyFormat.weight(day.trend))")
                     weeklyChange(entry.weeklyChange, showUnit: true)
-                    if hasNote { Image(systemName: "note.text") }
-                    if let milestone = entry.milestone {
-                        Label(milestoneLabel(milestone), systemImage: "flag.fill")
-                    }
                 case .stats:
                     if let low = comparisonLabel(entry, direction: .low) { Text(low) }
                     if let high = comparisonLabel(entry, direction: .high) { Text(high) }
@@ -487,30 +624,11 @@ struct BodyReadingsLog: View {
 
                 switch page {
                 case .overview:
-                    column(
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text(numberText(day.reading)).font(Theme.Typography.callout)
-                            if let milestone = entry.milestone {
-                                Text(milestoneLabel(milestone))
-                                    .font(Theme.Typography.microLabel)
-                                    .foregroundStyle(tint(milestone))
-                            }
-                        }
-                    )
+                    column(Text(numberText(day.reading)).font(Theme.Typography.callout))
                     column(Text(BodyFormat.number(day.trend))
                         .font(Theme.Typography.callout)
                         .foregroundStyle(Theme.Colors.textSecondary))
                     column(weeklyChange(entry.weeklyChange, showUnit: false))
-                    Group {
-                        if hasNote {
-                            Image(systemName: "note.text")
-                                .foregroundStyle(Theme.Colors.plateBlue)
-                        } else {
-                            Color.clear
-                        }
-                    }
-                    .font(Theme.Typography.subheadline)
-                    .frame(width: 34, height: 20)
 
                 case .stats:
                     column(comparisonCell(entry, direction: .low))
@@ -559,6 +677,7 @@ struct BodyReadingsLog: View {
             VStack(alignment: .trailing, spacing: 2) {
                 Text(previous.day.formatted(.dateTime.month(.twoDigits).day(.twoDigits).year(.twoDigits)))
                     .font(Theme.Typography.captionBold)
+                    .foregroundStyle(entry.comparisonMilestone == direction ? tint(direction) : Theme.Colors.textPrimary)
                 Text(Self.durationFormatter.string(from: previous.day, to: entry.day.day) ?? "")
                     .font(Theme.Typography.caption2)
                     .foregroundStyle(Theme.Colors.textSecondary)
@@ -593,7 +712,7 @@ struct BodyReadingsLog: View {
         milestone == .low ? "All-time low" : "All-time high"
     }
 
-    private func entryLabel(_ entry: BodyLogbookEntry, note: String?) -> String {
+    private func entryLabel(_ entry: BodyLogbookEntry) -> String {
         let day = entry.day
         let date = BodyFormat.weekdayDate(day.day)
         let fields: [String?]
@@ -603,8 +722,7 @@ struct BodyReadingsLog: View {
                 day.reading.map { "Weight \(BodyFormat.weight($0))" },
                 "Moving average \(BodyFormat.weight(day.trend))",
                 entry.weeklyChange.map { "\(BodyFormat.signedWeight($0)) per week" },
-                entry.milestone.map(milestoneLabel),
-                note.map { "Note: \($0)" }
+                (entry.milestone ?? entry.comparisonMilestone).flatMap { comparisonLabel(entry, direction: $0) }
             ]
         case .stats:
             fields = [

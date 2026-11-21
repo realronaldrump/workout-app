@@ -292,6 +292,19 @@ final class BodyTrendEngineTests: XCTestCase {
         XCTAssertTrue(series([(0, 180), (32, 180)]).logbookEntries.allSatisfy { $0.milestone == nil })
     }
 
+    func testLogbookHighlightsMeaningfulHighsAndLowsWithRealComparisonDates() {
+        let entries = series([
+            (0, 190), (1, 160), (35, 180), (69, 178), (70, 178.01),
+            (72, 177), (105, 175), (110, 200)
+        ]).logbookEntries
+
+        XCTAssertEqual(entries.map(\.comparisonMilestone), [nil, nil, .high, .low, nil, nil, .low, nil])
+        XCTAssertEqual(entries[2].previousHigher?.reading, 190)
+        XCTAssertEqual(entries[3].previousLower?.reading, 160)
+        XCTAssertEqual(entries[1].milestone, .low)
+        XCTAssertEqual(entries[7].milestone, .high)
+    }
+
     // MARK: Noise
 
     func testOneWildReadingIsFlaggedAgainstTheUsualRange() throws {

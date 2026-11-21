@@ -20,7 +20,6 @@ struct BodyWeighInEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text: String
     @State private var timestamp: Date
-    @State private var note = ""
     @State private var errorMessage: String?
     @State private var confirmingRemoval = false
     @State private var confirmingRestore = false
@@ -79,12 +78,6 @@ struct BodyWeighInEditor: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Section("Notes") {
-                    TextField("Add a note", text: $note, axis: .vertical)
-                        .lineLimit(1...5)
-                        .accessibilityIdentifier("body-weigh-in-note")
-                }
-
                 if let reading = request.reading {
                     Section {
                         if savedEntry?.overridesHealthReading == true {
@@ -123,7 +116,6 @@ struct BodyWeighInEditor: View {
                 Text(errorMessage ?? "")
             }
             .task {
-                note = savedEntry?.note ?? ""
                 if request.reading == nil { weightFocused = true }
             }
         }
@@ -136,7 +128,7 @@ struct BodyWeighInEditor: View {
     private func save() {
         guard let pounds else { return }
         do {
-            try store.saveWeighIn(pounds: pounds, at: timestamp, editing: request.reading, note: note)
+            try store.saveWeighIn(pounds: pounds, at: timestamp, editing: request.reading)
             onSave(timestamp)
             Haptics.notify(.success)
             dismiss()
