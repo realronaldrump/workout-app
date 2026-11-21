@@ -45,13 +45,16 @@ nonisolated struct BodyRate: Sendable, Equatable {
 }
 
 nonisolated struct BodyLogbookEntry: Identifiable, Sendable {
-    nonisolated struct Milestone: Sendable, Equatable {
-        let since: Date
-        let isLow: Bool
+    nonisolated enum Milestone: Sendable, Equatable {
+        case high
+        case low
     }
 
     let day: BodyTrendDay
     let weeklyChange: Double?
+    let sevenDayAverage: Double?
+    let previousLower: BodyTrendDay?
+    let previousHigher: BodyTrendDay?
     let milestone: Milestone?
 
     var id: Int { day.dayIndex }
@@ -254,46 +257,37 @@ nonisolated struct BodySeries: Sendable {
         )
     }
 
-    /// Oldest first. Each weekly estimate uses only the readings available on that day.
+    /// Oldest first. Weekly averages, rates and comparisons use readings through each entry.
     var logbookEntries: [BodyLogbookEntry] {
         let days = readingDays
-        guard let first = days.first else { return [] }
+        var milestones: [Int: BodyLogbookEntry.Milestone] = [:]
+        if let stats = stats(for: days), stats.heaviest.reading != stats.lightest.reading {
+            milestones[stats.heaviest.dayIndex] = .high
+            milestones[stats.lightest.dayIndex] = .low
+        }
+
         var lows: [(day: BodyTrendDay, weight: Int)] = []
         var highs: [(day: BodyTrendDay, weight: Int)] = []
-        var previousWeight: Int?
-        var lastLow: Int?
-        var lastHigh: Int?
-
         return days.compactMap { day in
             guard let reading = day.reading else { return nil }
             let weight = Int((reading * 10).rounded())
-            // Keep the most recent prior reading at least as low or high, at display precision.
-            while let last = lows.last, last.weight > weight { lows.removeLast() }
-            while let last = highs.last, last.weight < weight { highs.removeLast() }
+            // Use the closest earlier reading strictly below or above the displayed weight.
+            while let last = lows.last, last.weight >= weight { lows.removeLast() }
+            while let last = highs.last, last.weight <= weight { highs.removeLast() }
             defer {
                 lows.append((day, weight))
                 highs.append((day, weight))
-                previousWeight = weight
             }
 
-            let lowSince = lows.last?.day ?? first
-            let highSince = highs.last?.day ?? first
-            let milestone: BodyLogbookEntry.Milestone?
-            if let previousWeight, weight < previousWeight,
-               day.dayIndex - lowSince.dayIndex >= 30,
-               lastLow.map({ day.dayIndex - $0 >= 14 }) ?? true {
-                milestone = .init(since: lowSince.day, isLow: true)
-                lastLow = day.dayIndex
-            } else if let previousWeight, weight > previousWeight,
-                      day.dayIndex - highSince.dayIndex >= 30,
-                      lastHigh.map({ day.dayIndex - $0 >= 14 }) ?? true {
-                milestone = .init(since: highSince.day, isLow: false)
-                lastHigh = day.dayIndex
-            } else {
-                milestone = nil
-            }
-
-            return BodyLogbookEntry(day: day, weeklyChange: logbookRate(through: day.dayIndex), milestone: milestone)
+            let recent = recordedDays(since: day.dayIndex - 6, through: day.dayIndex).compactMap(\.reading)
+            return BodyLogbookEntry(
+                day: day,
+                weeklyChange: logbookRate(through: day.dayIndex),
+                sevenDayAverage: recent.count >= 2 ? recent.reduce(0, +) / Double(recent.count) : nil,
+                previousLower: lows.last?.day,
+                previousHigher: highs.last?.day,
+                milestone: milestones[day.dayIndex]
+            )
         }
     }
 
@@ -363,7 +357,10 @@ nonisolated struct BodySeries: Sendable {
     // MARK: Range statistics
 
     func stats(in interval: DateInterval) -> BodyRangeStats? {
-        let days = gridDays(in: interval).filter(\.hasReading)
+        stats(for: gridDays(in: interval).filter(\.hasReading))
+    }
+
+    private func stats(for days: [BodyTrendDay]) -> BodyRangeStats? {
         guard let heaviest = days.max(by: { ($0.reading ?? 0) < ($1.reading ?? 0) }),
               let lightest = days.min(by: { ($0.reading ?? 0) < ($1.reading ?? 0) }) else { return nil }
         let total = days.reduce(0) { $0 + ($1.reading ?? 0) }

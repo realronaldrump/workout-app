@@ -52,24 +52,11 @@ struct BodyView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                if rate != nil || weight.isEmpty {
-                    overviewHeadline(now: now, rate: rate)
-                }
+                overviewCard(now: now, rate: rate)
                 if let latest = weight.readings.last {
                     latestWeighIn(latest, now: now)
+                    overviewActions
                 }
-                overviewChart(now: now, rate: rate)
-
-                Button {
-                    selectRange(nil)
-                    showingProgress = true
-                } label: {
-                    Text("Progress")
-                        .font(Theme.Typography.headline)
-                        .frame(maxWidth: .infinity, minHeight: Theme.Layout.minimumTapTarget)
-                }
-                .buttonStyle(BrandSecondaryButtonStyle())
-                .accessibilityIdentifier("body-open-progress")
 
                 if let message = store.logErrorMessage ?? authorizationError {
                     Text(message)
@@ -100,6 +87,9 @@ struct BodyView: View {
         .sheet(item: $weighInRequest) { request in
             BodyWeighInEditor(request: request)
         }
+        .sheet(isPresented: $showingLog) {
+            BodyReadingsLog()
+        }
         .task { refreshIfNeeded() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { refreshIfNeeded(maxAge: 60) }
@@ -114,10 +104,41 @@ struct BodyView: View {
         }
     }
 
+    private func overviewCard(now: Date, rate: BodyRate?) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+            HStack(alignment: .top, spacing: Theme.Spacing.sm) {
+                overviewHeadline(now: now, rate: rate)
+                Spacer(minLength: 0)
+                if let rate, !dynamicTypeSize.isAccessibilitySize {
+                    Image(systemName: BodyFormat.directionSymbol(for: rate))
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(BodyFormat.weightTint)
+                        .frame(width: 44, height: 44)
+                        .background(BodyFormat.weightTint.opacity(0.14), in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
+                        .accessibilityHidden(true)
+                }
+            }
+            overviewChart(rate: rate)
+        }
+        .padding(Theme.Spacing.lg)
+        .background {
+            let shape = RoundedRectangle(cornerRadius: Theme.CornerRadius.xlarge)
+            ZStack {
+                shape.fill(Theme.Colors.panel)
+                shape.fill(.linearGradient(
+                    colors: [BodyFormat.weightTint.opacity(0.17), BodyFormat.weightTint.opacity(0.02)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ))
+                shape.strokeBorder(BodyFormat.weightTint.opacity(0.25), lineWidth: 1)
+            }
+        }
+    }
+
     private func overviewHeadline(now: Date, rate: BodyRate?) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text(overviewTitle(rate: rate))
-                .font(Theme.Typography.screenTitle)
+                .font(Theme.Typography.displayHeroCompact)
                 .foregroundStyle(Theme.Colors.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
@@ -141,6 +162,7 @@ struct BodyView: View {
             return "\(rate.change < 0 ? "Down" : "Up") about \(amount) lb"
         }
         if store.isLoading { return "Loading weigh-ins…" }
+        if !weight.isEmpty { return "Weight trend" }
         return store.errorMessage == nil ? "No weigh-ins yet" : "Couldn’t load weigh-ins"
     }
 
@@ -149,6 +171,11 @@ struct BodyView: View {
             weighInRequest = .edit(reading)
         } label: {
             HStack(spacing: Theme.Spacing.md) {
+                Image(systemName: "scalemass")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(BodyFormat.weightTint)
+                    .frame(width: 38, height: 40)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Last weigh-in")
                         .font(Theme.Typography.caption)
@@ -161,33 +188,76 @@ struct BodyView: View {
                         .foregroundStyle(Theme.Colors.textSecondary)
                 }
                 Spacer(minLength: Theme.Spacing.sm)
-                Text("Edit")
+                Image(systemName: "pencil")
                     .font(Theme.Typography.subheadlineStrong)
-                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .accessibilityHidden(true)
             }
-            .padding(.vertical, Theme.Spacing.xs)
+            .padding(Theme.Spacing.md)
             .frame(minHeight: Theme.Layout.minimumTapTarget)
+            .softCard(cornerRadius: Theme.CornerRadius.large)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableCardButtonStyle())
         .accessibilityElement(children: .combine)
+        .accessibilityHint("Edit weigh-in")
         .accessibilityIdentifier("body-edit-latest-weigh-in")
     }
 
+    private var overviewActions: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Theme.Spacing.sm))
+            : AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
+        return layout {
+            Button {
+                selectRange(nil)
+                showingProgress = true
+            } label: {
+                overviewActionLabel("Progress", systemImage: "chart.xyaxis.line", primary: true)
+            }
+            .accessibilityIdentifier("body-open-progress")
+
+            Button {
+                showingLog = true
+            } label: {
+                overviewActionLabel("Weigh-ins", systemImage: "list.bullet", primary: false)
+            }
+            .accessibilityIdentifier("body-open-weigh-in-log")
+        }
+        .buttonStyle(PressableCardButtonStyle())
+    }
+
+    private func overviewActionLabel(_ title: String, systemImage: String, primary: Bool) -> some View {
+        HStack(spacing: Theme.Spacing.sm) {
+            Image(systemName: systemImage)
+                .foregroundStyle(primary ? BodyFormat.weightTint : Theme.Colors.textSecondary)
+            Text(title)
+                .foregroundStyle(Theme.Colors.textPrimary)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(Theme.Typography.caption2)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .accessibilityHidden(true)
+        }
+        .font(Theme.Typography.subheadlineStrong)
+        .padding(.horizontal, Theme.Spacing.md)
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .background(
+            primary ? BodyFormat.weightTint.opacity(0.13) : Theme.Colors.panel,
+            in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium)
+        )
+        .contentShape(.rect)
+    }
+
     @ViewBuilder
-    private func overviewChart(now: Date, rate: BodyRate?) -> some View {
+    private func overviewChart(rate: BodyRate?) -> some View {
         let calendar = weight.calendar
-        let today = calendar.startOfDay(for: now)
-        let last = weight.latest?.day ?? today
-        let end = rate == nil ? today : last
         let numberOfDays = rate?.windowDays ?? 28
-        if let first = calendar.date(byAdding: .day, value: 1 - numberOfDays, to: end) {
+        if let end = weight.latest?.day,
+           let first = calendar.date(byAdding: .day, value: 1 - numberOfDays, to: end) {
             let domain = first...end
             let days = weight.gridDays(in: domain).filter(\.hasReading)
             if days.count > 1 {
                 BodyRecentChart(days: days, domain: domain, rate: rate, calendar: calendar)
-                    .padding(Theme.Spacing.sm)
-                    .softCard()
             }
         }
     }
@@ -238,9 +308,6 @@ struct BodyView: View {
         }
         .sheet(isPresented: $showingMethod) {
             BodyMethodSheet(ignoredReadingCount: weight.ignoredReadingCount + bodyFat.ignoredReadingCount)
-        }
-        .sheet(isPresented: $showingLog) {
-            BodyReadingsLog()
         }
         .sheet(item: $detailDay) { day in
             NavigationStack {

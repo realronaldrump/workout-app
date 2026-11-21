@@ -269,16 +269,27 @@ final class BodyTrendEngineTests: XCTestCase {
         XCTAssertEqual(extended[3].weeklyChange, earlierRate)
     }
 
-    func testLogbookMilestonesUseComparableReadingsAndAvoidRepeats() {
-        let entries = series([
-            (0, 168), (5, 170), (10, 180), (20, 179), (40, 174),
-            (41, 173), (42, 173.01), (50, 183)
-        ]).logbookEntries
+    func testLogbookMarksOnlyAllTimeRecordsWhileStatsUseSelectedRange() {
+        let built = series([(0, 110), (100, 196), (132, 194), (166, 199), (170, 198)])
+        let entries = built.logbookEntries
 
-        XCTAssertEqual(entries[4].milestone, .init(since: calendar.startOfDay(for: date(5)), isLow: true))
-        XCTAssertNil(entries[5].milestone)
-        XCTAssertNil(entries[6].milestone)
-        XCTAssertEqual(entries[7].milestone, .init(since: calendar.startOfDay(for: date(0)), isLow: false))
+        XCTAssertEqual(entries.map(\.milestone), [.low, nil, nil, .high, nil])
+        XCTAssertNil(entries[1].previousHigher, "An older record has no earlier high to compare against")
+        XCTAssertEqual(entries[2].previousHigher?.reading, 196)
+        XCTAssertEqual(entries[2].previousLower?.reading, 110)
+        XCTAssertEqual(entries[4].previousLower?.reading, 194)
+        XCTAssertEqual(entries[4].previousHigher?.reading, 199)
+        XCTAssertNil(entries[3].sevenDayAverage)
+        XCTAssertEqual(entries[4].sevenDayAverage, 198.5)
+
+        let range = DateInterval(start: date(100, hour: 0), end: date(170, hour: 0))
+        let stats = built.stats(in: range)
+        XCTAssertEqual(stats?.lightest.reading, 194)
+        XCTAssertEqual(stats?.heaviest.reading, 199)
+    }
+
+    func testLogbookOmitsRecordBadgesWhenAllWeightsMatch() {
+        XCTAssertTrue(series([(0, 180), (32, 180)]).logbookEntries.allSatisfy { $0.milestone == nil })
     }
 
     // MARK: Noise

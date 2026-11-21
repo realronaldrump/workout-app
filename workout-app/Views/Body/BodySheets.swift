@@ -231,7 +231,13 @@ struct BodyDayDetail: View {
 
     private func readingRow(_ reading: BodyRawSample, isRepresentative: Bool) -> some View {
         let entry = store.savedWeighIn(id: reading.id)
-        let source = entry.map { $0.isHealthCorrection ? "Edited here" : "Logged here" } ?? "Apple Health"
+        let source = if let entry, entry.overridesHealthReading {
+            "Edited here"
+        } else if entry?.isHealthCorrection == false {
+            "Logged here"
+        } else {
+            "Apple Health"
+        }
         return HStack(spacing: Theme.Spacing.md) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(reading.timestamp.formatted(date: .omitted, time: .shortened))
@@ -239,6 +245,11 @@ struct BodyDayDetail: View {
                 Text(isRepresentative ? "\(source) · Used in average" : source)
                     .font(Theme.Typography.caption)
                     .foregroundStyle(Theme.Colors.textSecondary)
+                if let note = entry?.note {
+                    Text(note)
+                        .font(Theme.Typography.caption)
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                }
             }
             Spacer(minLength: Theme.Spacing.sm)
             Text(BodyFormat.weight(reading.value))
@@ -317,8 +328,13 @@ struct BodyReadingsLog: View {
     @EnvironmentObject private var store: BodyStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var page: Page = .overview
+    @State private var months: [Month] = []
 
-    private var series: BodySeries { store.weight }
+    private enum Page: String, CaseIterable {
+        case overview = "Overview"
+        case stats = "More stats"
+    }
 
     private struct Month: Identifiable {
         let start: Date
@@ -326,40 +342,37 @@ struct BodyReadingsLog: View {
         var id: Date { start }
     }
 
-    private var months: [Month] {
-        let calendar = series.calendar
-        let grouped = Dictionary(grouping: series.logbookEntries) { entry in
-            calendar.dateInterval(of: .month, for: entry.day.day)?.start ?? entry.day.day
-        }
-        return grouped
-            .map { Month(start: $0.key, entries: Array($0.value.reversed())) }
-            .sorted { $0.start > $1.start }
-    }
+    private static let durationFormatter: DateComponentsFormatter = {
+        let formatter = DateComponentsFormatter()
+        formatter.allowedUnits = [.year, .month, .weekOfMonth, .day]
+        formatter.maximumUnitCount = 1
+        formatter.unitsStyle = .abbreviated
+        return formatter
+    }()
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                    ForEach(months) { month in
-                        Section {
-                            ForEach(Array(month.entries.enumerated()), id: \.element.id) { index, entry in
-                                NavigationLink {
-                                    BodyDayDetail(date: entry.day.day)
-                                } label: {
-                                    entryRow(entry)
-                                        .ledgerRow(showsRule: index > 0, verticalPadding: Theme.Spacing.sm)
-                                        .frame(minHeight: Theme.Layout.minimumTapTarget)
-                                }
-                                .buttonStyle(PressableCardButtonStyle())
-                                .accessibilityLabel(entryLabel(entry))
-                            }
-                        } header: {
-                            monthHeader(month.start)
-                        }
+            VStack(spacing: 0) {
+                Picker("Log columns", selection: $page) {
+                    ForEach(Page.allCases, id: \.self) { page in
+                        Text(page.rawValue).tag(page)
                     }
                 }
+                .pickerStyle(.segmented)
                 .padding(.horizontal, Theme.Layout.screenGutter)
-                .padding(.vertical, Theme.Spacing.md)
+                .padding(.vertical, Theme.Spacing.sm)
+
+                ScrollView {
+                    LazyVStack(spacing: Theme.Spacing.md) {
+                        ForEach(months) { month in
+                            monthCard(month)
+                        }
+                    }
+                    .padding(.horizontal, Theme.Layout.screenGutter)
+                    .padding(.vertical, Theme.Spacing.sm)
+                    .frame(maxWidth: Theme.Layout.maxContentWidth)
+                    .frame(maxWidth: .infinity)
+                }
             }
             .background(AdaptiveBackground())
             .navigationTitle("Weigh-in log")
@@ -371,114 +384,235 @@ struct BodyReadingsLog: View {
             }
         }
         .accessibilityIdentifier("body-measurement-history")
-    }
-
-    private func monthHeader(_ start: Date) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(start.formatted(.dateTime.month(.wide).year()))
-                .font(Theme.Typography.title4)
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            if !dynamicTypeSize.isAccessibilitySize {
-                HStack(spacing: Theme.Spacing.sm) {
-                    Text("Date").frame(maxWidth: .infinity, alignment: .leading)
-                    Text("Weight (lb)").frame(maxWidth: .infinity, alignment: .trailing)
-                    Text("Moving avg.").frame(maxWidth: .infinity, alignment: .trailing)
-                    Text("lb/week").frame(maxWidth: .infinity, alignment: .trailing)
-                }
-                .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.Colors.textSecondary)
+        .task(id: store.snapshot.revision) {
+            let series = store.weight
+            let groups = Dictionary(grouping: series.logbookEntries) { entry in
+                series.calendar.dateInterval(of: .month, for: entry.day.day)?.start ?? entry.day.day
             }
+            months = groups
+                .map { Month(start: $0.key, entries: Array($0.value.reversed())) }
+                .sorted { $0.start > $1.start }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, Theme.Spacing.lg)
-        .padding(.bottom, Theme.Spacing.sm)
-        .background(Theme.Colors.ground)
     }
 
-    private func entryRow(_ entry: BodyLogbookEntry) -> some View {
-        let day = entry.day
-        let weight = day.reading.map { BodyFormat.number($0) } ?? "—"
-        let average = BodyFormat.number(day.trend)
+    private func monthCard(_ month: Month) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.CornerRadius.large)
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(month.start.formatted(.dateTime.month(.wide).year()))
+                .font(Theme.Typography.title4)
+                .padding(.vertical, Theme.Spacing.md)
+                .accessibilityAddTraits(.isHeader)
 
-        return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            if dynamicTypeSize.isAccessibilitySize {
-                Text(BodyFormat.weekdayDate(day.day))
-                    .font(Theme.Typography.headline)
-                Text("Weight \(weight) lb · Average \(average) lb")
-                    .font(Theme.Typography.callout)
-                weeklyChange(entry.weeklyChange, showUnit: true)
-            } else {
-                HStack(spacing: Theme.Spacing.sm) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(day.day.formatted(.dateTime.day()))
-                            .font(Theme.Typography.subheadlineStrong)
-                        Text(day.day.formatted(.dateTime.weekday(.abbreviated)))
-                            .font(Theme.Typography.caption2)
-                            .foregroundStyle(Theme.Colors.textSecondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(weight)
-                        .font(Theme.Typography.callout)
-                        .monospacedDigit()
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                    Text(average)
-                        .font(Theme.Typography.callout)
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                    weeklyChange(entry.weeklyChange, showUnit: false)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                }
+            Rectangle().fill(Theme.Colors.rule).frame(height: 1)
+
+            if !dynamicTypeSize.isAccessibilitySize {
+                tableHeader
+                    .padding(.vertical, Theme.Spacing.sm)
             }
 
-            if let milestone = entry.milestone {
-                let tint = milestone.isLow ? Theme.Colors.plateYellow : Theme.Colors.plateBlue
-                Label(milestoneLabel(milestone), systemImage: "flag.fill")
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(tint)
-                    .padding(.horizontal, Theme.Spacing.sm)
-                    .padding(.vertical, Theme.Spacing.xs)
-                    .background(tint.opacity(0.12), in: Capsule())
+            ForEach(Array(month.entries.enumerated()), id: \.element.id) { index, entry in
+                let note = entry.day.readingID.flatMap { store.savedWeighIn(id: $0)?.note }
+                NavigationLink {
+                    BodyDayDetail(date: entry.day.day)
+                } label: {
+                    entryRow(entry, hasNote: note != nil)
+                        .ledgerRow(showsRule: index > 0, verticalPadding: Theme.Spacing.sm)
+                        .frame(minHeight: Theme.Layout.minimumTapTarget)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(PressableCardButtonStyle())
+                .accessibilityLabel(entryLabel(entry, note: note))
             }
         }
         .foregroundStyle(Theme.Colors.textPrimary)
+        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.bottom, Theme.Spacing.sm)
+        .background(Theme.Colors.panel, in: shape)
+        .overlay { shape.strokeBorder(Theme.Colors.rule, lineWidth: 1).allowsHitTesting(false) }
+    }
+
+    private var tableHeader: some View {
+        HStack(spacing: Theme.Spacing.sm) {
+            Text("Date").frame(width: 38, alignment: .leading)
+            switch page {
+            case .overview:
+                column(Text("Weight\n(lb)"))
+                column(Text("Moving\navg.").accessibilityLabel("Moving avg."))
+                column(Text("Rate\n(lb/week)").accessibilityLabel("Weekly rate, lb/week"))
+                Text("Notes").frame(width: 34)
+            case .stats:
+                column(Text("Lowest\nsince").accessibilityLabel("Lowest since"))
+                column(Text("Highest\nsince").accessibilityLabel("Highest since"))
+                column(Text("7-day\naverage").accessibilityLabel("7-day average"))
+            }
+        }
+        .font(Theme.Typography.caption2)
+        .foregroundStyle(Theme.Colors.textSecondary)
+        .multilineTextAlignment(.trailing)
+        .lineLimit(2)
+    }
+
+    @ViewBuilder
+    private func entryRow(_ entry: BodyLogbookEntry, hasNote: Bool) -> some View {
+        let day = entry.day
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                Text(BodyFormat.weekdayDate(day.day)).font(Theme.Typography.headline)
+                switch page {
+                case .overview:
+                    Text("Weight \(numberText(day.reading)) lb · Moving average \(BodyFormat.weight(day.trend))")
+                    weeklyChange(entry.weeklyChange, showUnit: true)
+                    if hasNote { Image(systemName: "note.text") }
+                    if let milestone = entry.milestone {
+                        Label(milestoneLabel(milestone), systemImage: "flag.fill")
+                    }
+                case .stats:
+                    if let low = comparisonLabel(entry, direction: .low) { Text(low) }
+                    if let high = comparisonLabel(entry, direction: .high) { Text(high) }
+                    if let average = entry.sevenDayAverage { Text("7-day average · \(BodyFormat.weight(average))") }
+                }
+            }
+            .font(Theme.Typography.callout)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(spacing: Theme.Spacing.sm) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(day.day.formatted(.dateTime.day()))
+                        .font(Theme.Typography.subheadlineStrong)
+                    Text(day.day.formatted(.dateTime.weekday(.abbreviated)))
+                        .font(Theme.Typography.caption2)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
+                .frame(width: 38, alignment: .leading)
+
+                switch page {
+                case .overview:
+                    column(
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(numberText(day.reading)).font(Theme.Typography.callout)
+                            if let milestone = entry.milestone {
+                                Text(milestoneLabel(milestone))
+                                    .font(Theme.Typography.microLabel)
+                                    .foregroundStyle(tint(milestone))
+                            }
+                        }
+                    )
+                    column(Text(BodyFormat.number(day.trend))
+                        .font(Theme.Typography.callout)
+                        .foregroundStyle(Theme.Colors.textSecondary))
+                    column(weeklyChange(entry.weeklyChange, showUnit: false))
+                    Group {
+                        if hasNote {
+                            Image(systemName: "note.text")
+                                .foregroundStyle(Theme.Colors.plateBlue)
+                        } else {
+                            Color.clear
+                        }
+                    }
+                    .font(Theme.Typography.subheadline)
+                    .frame(width: 34, height: 20)
+
+                case .stats:
+                    column(comparisonCell(entry, direction: .low))
+                    column(comparisonCell(entry, direction: .high))
+                    column(Text(numberText(entry.sevenDayAverage)).font(Theme.Typography.callout))
+                }
+            }
+            .monospacedDigit()
+        }
+    }
+
+    private func column<Content: View>(_ content: Content) -> some View {
+        content.frame(maxWidth: .infinity, alignment: .trailing)
     }
 
     @ViewBuilder
     private func weeklyChange(_ value: Double?, showUnit: Bool) -> some View {
         if let value {
             let rounded = (value * 10).rounded() / 10
-            let tint = rounded == 0 ? Theme.Colors.textSecondary
-                : (rounded < 0 ? Theme.Colors.plateYellow : Theme.Colors.plateBlue)
+            let color = rounded == 0 ? Theme.Colors.textSecondary : tint(rounded < 0 ? .low : .high)
             HStack(spacing: 3) {
                 if rounded != 0 {
                     Image(systemName: rounded < 0 ? "arrow.down" : "arrow.up")
                 }
                 Text(BodyFormat.number(abs(rounded)) + (showUnit ? " lb/week" : ""))
-                    .monospacedDigit()
             }
             .font(Theme.Typography.captionBold)
-            .foregroundStyle(tint)
-        } else if !showUnit {
+            .foregroundStyle(color)
+            .padding(.horizontal, Theme.Spacing.xs)
+            .padding(.vertical, 4)
+            .background(color.opacity(rounded == 0 ? 0 : 0.12), in: RoundedRectangle(cornerRadius: Theme.CornerRadius.small))
+        } else {
             Text("—")
                 .font(Theme.Typography.caption)
                 .foregroundStyle(Theme.Colors.textSecondary)
         }
     }
 
-    private func milestoneLabel(_ milestone: BodyLogbookEntry.Milestone) -> String {
-        "\(milestone.isLow ? "Lowest" : "Highest") since \(BodyFormat.shortDate(milestone.since, calendar: series.calendar))"
+    @ViewBuilder
+    private func comparisonCell(_ entry: BodyLogbookEntry, direction: BodyLogbookEntry.Milestone) -> some View {
+        if entry.milestone == direction {
+            Label("All time", systemImage: "flag.fill")
+                .font(Theme.Typography.captionBold)
+                .foregroundStyle(tint(direction))
+        } else if let previous = comparison(for: entry, direction: direction) {
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(previous.day.formatted(.dateTime.month(.twoDigits).day(.twoDigits).year(.twoDigits)))
+                    .font(Theme.Typography.captionBold)
+                Text(Self.durationFormatter.string(from: previous.day, to: entry.day.day) ?? "")
+                    .font(Theme.Typography.caption2)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
+        } else {
+            Text("—")
+                .font(Theme.Typography.caption)
+                .foregroundStyle(Theme.Colors.textSecondary)
+        }
     }
 
-    private func entryLabel(_ entry: BodyLogbookEntry) -> String {
+    private func comparison(for entry: BodyLogbookEntry, direction: BodyLogbookEntry.Milestone) -> BodyTrendDay? {
+        direction == .low ? entry.previousLower : entry.previousHigher
+    }
+
+    private func comparisonLabel(_ entry: BodyLogbookEntry, direction: BodyLogbookEntry.Milestone) -> String? {
+        if entry.milestone == direction { return milestoneLabel(direction) }
+        guard let previous = comparison(for: entry, direction: direction) else { return nil }
+        let date = BodyFormat.shortDate(previous.day, calendar: store.weight.calendar)
+        return "\(direction == .low ? "Lowest" : "Highest") since \(date)"
+    }
+
+    private func numberText(_ value: Double?) -> String {
+        value.map { BodyFormat.number($0) } ?? "—"
+    }
+
+    private func tint(_ milestone: BodyLogbookEntry.Milestone) -> Color {
+        milestone == .low ? Theme.Colors.gold : Theme.Colors.plateBlue
+    }
+
+    private func milestoneLabel(_ milestone: BodyLogbookEntry.Milestone) -> String {
+        milestone == .low ? "All-time low" : "All-time high"
+    }
+
+    private func entryLabel(_ entry: BodyLogbookEntry, note: String?) -> String {
         let day = entry.day
-        return [
-            BodyFormat.weekdayDate(day.day),
-            day.reading.map { "Weight \(BodyFormat.weight($0))" },
-            "Moving average \(BodyFormat.weight(day.trend))",
-            entry.weeklyChange.map { "\(BodyFormat.signedWeight($0)) per week" },
-            entry.milestone.map(milestoneLabel)
-        ].compactMap { $0 }.joined(separator: ", ")
+        let date = BodyFormat.weekdayDate(day.day)
+        let fields: [String?]
+        switch page {
+        case .overview:
+            fields = [
+                day.reading.map { "Weight \(BodyFormat.weight($0))" },
+                "Moving average \(BodyFormat.weight(day.trend))",
+                entry.weeklyChange.map { "\(BodyFormat.signedWeight($0)) per week" },
+                entry.milestone.map(milestoneLabel),
+                note.map { "Note: \($0)" }
+            ]
+        case .stats:
+            fields = [
+                comparisonLabel(entry, direction: .low),
+                comparisonLabel(entry, direction: .high),
+                entry.sevenDayAverage.map { "7-day average \(BodyFormat.weight($0))" }
+            ]
+        }
+        return ([date] + fields).compactMap { $0 }.joined(separator: ", ")
     }
 }

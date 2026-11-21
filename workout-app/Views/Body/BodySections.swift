@@ -156,12 +156,12 @@ struct BodyChangeSection: View {
 
                 if let stats {
                     statRow(
-                        "Heaviest weigh-in",
+                        chartRange == .all ? "All-time high" : "Highest in range",
                         value: BodyFormat.weight(stats.heaviest.reading ?? 0),
                         detail: BodyFormat.shortDate(stats.heaviest.day)
                     )
                     statRow(
-                        "Lightest weigh-in",
+                        chartRange == .all ? "All-time low" : "Lowest in range",
                         value: BodyFormat.weight(stats.lightest.reading ?? 0),
                         detail: BodyFormat.shortDate(stats.lightest.day)
                     )

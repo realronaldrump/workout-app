@@ -20,8 +20,10 @@ struct BodyWeighInEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text: String
     @State private var timestamp: Date
+    @State private var note = ""
     @State private var errorMessage: String?
     @State private var confirmingRemoval = false
+    @State private var confirmingRestore = false
     @FocusState private var weightFocused: Bool
 
     init(request: BodyWeighInRequest, onSave: @escaping (Date) -> Void = { _ in }) {
@@ -47,10 +49,6 @@ struct BodyWeighInEditor: View {
         guard let value = Double(trimmed.replacingOccurrences(of: ",", with: ".")),
               BodyTrendEngine.isPlausible(value, kind: .weight) else { return nil }
         return value
-    }
-
-    private var removalTitle: String {
-        isHealthCorrection ? "Restore Apple Health reading" : "Delete weigh-in"
     }
 
     var body: some View {
@@ -81,12 +79,26 @@ struct BodyWeighInEditor: View {
                         .foregroundStyle(.secondary)
                 }
 
-                if let savedEntry {
-                    Button(removalTitle, role: .destructive) {
-                        confirmingRemoval = true
-                    }
-                    .confirmationDialog(removalTitle, isPresented: $confirmingRemoval, titleVisibility: .visible) {
-                        Button(removalTitle, role: .destructive) { remove(savedEntry) }
+                Section("Notes") {
+                    TextField("Add a note", text: $note, axis: .vertical)
+                        .lineLimit(1...5)
+                        .accessibilityIdentifier("body-weigh-in-note")
+                }
+
+                if let reading = request.reading {
+                    Section {
+                        if savedEntry?.overridesHealthReading == true {
+                            Button("Restore Apple Health reading") { confirmingRestore = true }
+                                .confirmationDialog("Restore Apple Health reading", isPresented: $confirmingRestore, titleVisibility: .visible) {
+                                    Button("Restore Apple Health reading", role: .destructive) { restore(reading) }
+                                }
+                        }
+                        Button("Delete weigh-in", role: .destructive) { confirmingRemoval = true }
+                            .confirmationDialog("Delete weigh-in?", isPresented: $confirmingRemoval, titleVisibility: .visible) {
+                                Button("Delete weigh-in", role: .destructive) { delete(reading) }
+                            } message: {
+                                if isHealthCorrection { Text("The original will stay in Apple Health.") }
+                            }
                     }
                 }
             }
@@ -111,6 +123,7 @@ struct BodyWeighInEditor: View {
                 Text(errorMessage ?? "")
             }
             .task {
+                note = savedEntry?.note ?? ""
                 if request.reading == nil { weightFocused = true }
             }
         }
@@ -123,7 +136,7 @@ struct BodyWeighInEditor: View {
     private func save() {
         guard let pounds else { return }
         do {
-            try store.saveWeighIn(pounds: pounds, at: timestamp, editing: request.reading)
+            try store.saveWeighIn(pounds: pounds, at: timestamp, editing: request.reading, note: note)
             onSave(timestamp)
             Haptics.notify(.success)
             dismiss()
@@ -132,9 +145,19 @@ struct BodyWeighInEditor: View {
         }
     }
 
-    private func remove(_ entry: BodyWeighIn) {
+    private func delete(_ reading: BodyRawSample) {
         do {
-            try store.removeWeighIn(id: entry.id)
+            try store.deleteWeighIn(reading)
+            Haptics.notify(.success)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func restore(_ reading: BodyRawSample) {
+        do {
+            try store.restoreHealthWeighIn(id: reading.id)
             dismiss()
         } catch {
             errorMessage = error.localizedDescription

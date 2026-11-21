@@ -260,6 +260,9 @@ final class AnalyticsDrilldownUITests: XCTestCase {
         let count = (chart.value as? String)?.split(separator: " ").first.flatMap { Int($0) }
         XCTAssertGreaterThan(count ?? 0, 4)
         attachScreenshot(named: "Body Trend After a Gap")
+
+        app.buttons["body-open-weigh-in-log"].tap()
+        XCTAssertTrue(element("body-measurement-history").waitForExistence(timeout: 5))
     }
 
     func testBodyChangeRemembersTheSelectedStartDate() {
@@ -353,15 +356,21 @@ final class AnalyticsDrilldownUITests: XCTestCase {
 
         app.buttons["body-weigh-in-history"].tap()
         XCTAssertTrue(element("body-measurement-history").waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Moving avg."].exists)
-        XCTAssertTrue(app.staticTexts["lb/week"].exists)
+        XCTAssertTrue(app.staticTexts["Moving avg."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Weekly rate, lb/week"].exists)
+        XCTAssertTrue(app.staticTexts["Notes"].exists)
+        attachScreenshot(named: "Weigh-in Log")
+        app.buttons["More stats"].tap()
+        XCTAssertTrue(app.staticTexts["7-day average"].exists)
+        XCTAssertTrue(app.staticTexts["Lowest since"].exists)
+        XCTAssertTrue(app.staticTexts["Highest since"].exists)
+        attachScreenshot(named: "Weigh-in Log Stats")
+        app.buttons["Overview"].tap()
         let milestone = app.buttons.matching(NSPredicate(
-            format: "label CONTAINS %@ OR label CONTAINS %@", "Lowest since", "Highest since"
+            format: "label CONTAINS %@ OR label CONTAINS %@", "All-time low", "All-time high"
         )).firstMatch
         scrollUntilVisible(milestone)
         XCTAssertTrue(milestone.isHittable)
-        XCTAssertTrue(milestone.label.contains("per week"))
-        attachScreenshot(named: "Weigh-in Log")
     }
 
     func testWeightTrackingCanContinueAfterClearingAGoal() {
@@ -433,6 +442,26 @@ final class AnalyticsDrilldownUITests: XCTestCase {
         confirmation.tap()
         XCTAssertTrue(latest.waitForExistence(timeout: 5))
         XCTAssertEqual(latest.label, originalLabel)
+
+        latest.tap()
+        let note = element("body-weigh-in-note")
+        XCTAssertTrue(note.waitForExistence(timeout: 5))
+        note.tap()
+        note.typeText("After lifting")
+        app.buttons["body-save-weigh-in"].tap()
+        XCTAssertTrue(latest.waitForExistence(timeout: 5))
+        XCTAssertEqual(latest.label, originalLabel)
+        latest.tap()
+        XCTAssertEqual(note.value as? String, "After lifting")
+        let delete = app.buttons["Delete weigh-in"]
+        scrollUntilVisible(delete)
+        XCTAssertTrue(delete.isHittable)
+        delete.tap()
+        let confirmDelete = app.sheets.buttons["Delete weigh-in"]
+        XCTAssertTrue(confirmDelete.waitForExistence(timeout: 5))
+        confirmDelete.tap()
+        XCTAssertTrue(latest.waitForExistence(timeout: 5))
+        XCTAssertNotEqual(latest.label, originalLabel)
     }
 
     func testSettingsShowsTheWorkoutAppName() {

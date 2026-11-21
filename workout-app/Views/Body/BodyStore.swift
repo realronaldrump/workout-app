@@ -2,12 +2,20 @@ import Combine
 import Foundation
 
 nonisolated struct BodyWeighIn: Codable, Identifiable, Equatable, Sendable {
+    nonisolated enum HealthAction: String, Codable, Sendable {
+        case noteOnly
+        case deleted
+    }
+
     let id: UUID
     let timestamp: Date
     let pounds: Double
     let isHealthCorrection: Bool
+    var note: String?
+    var healthAction: HealthAction?
 
     var sample: BodyRawSample { BodyRawSample(id: id, timestamp: timestamp, value: pounds) }
+    var overridesHealthReading: Bool { isHealthCorrection && healthAction == nil }
 
     var isValid: Bool {
         timestamp.timeIntervalSinceReferenceDate.isFinite && BodyTrendEngine.isPlausible(pounds, kind: .weight)
@@ -74,28 +82,56 @@ final class BodyStore: ObservableObject {
         weighIns[id]
     }
 
-    func saveWeighIn(pounds: Double, at timestamp: Date, editing reading: BodyRawSample?) throws {
+    func saveWeighIn(pounds: Double, at timestamp: Date, editing reading: BodyRawSample?, note: String? = nil) throws {
         guard BodyTrendEngine.isPlausible(pounds, kind: .weight) else { throw BodyWeighInError.invalidWeight }
         guard timestamp.timeIntervalSinceReferenceDate.isFinite, timestamp <= Date() else {
             throw BodyWeighInError.invalidDate
         }
         try readLogIfNeeded()
         let id = reading?.id ?? UUID()
-        let entry = BodyWeighIn(
+        let existing = weighIns[id]
+        let fromHealth = existing?.isHealthCorrection ?? (reading != nil)
+        let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? existing?.note
+        var entry = BodyWeighIn(
             id: id,
             timestamp: timestamp,
             pounds: pounds,
-            isHealthCorrection: weighIns[id]?.isHealthCorrection ?? (reading != nil)
+            isHealthCorrection: fromHealth,
+            note: trimmedNote?.isEmpty == true ? nil : trimmedNote
         )
+        let original = healthWeights.first(where: { $0.id == id }) ?? (existing?.overridesHealthReading == true ? nil : reading)
+        if fromHealth, entry.sample == original {
+            entry.healthAction = .noteOnly
+        }
         var updated = weighIns
-        updated[id] = entry
+        updated[id] = entry.healthAction == .noteOnly && entry.note == nil ? nil : entry
         try commit(updated)
     }
 
-    func removeWeighIn(id: UUID) throws {
+    func deleteWeighIn(_ reading: BodyRawSample) throws {
         try readLogIfNeeded()
         var updated = weighIns
-        guard updated.removeValue(forKey: id) != nil else { return }
+        if updated[reading.id]?.isHealthCorrection == false {
+            updated[reading.id] = nil
+        } else {
+            // Health may return this UUID again on refresh or after restoring a backup.
+            updated[reading.id] = BodyWeighIn(
+                id: reading.id,
+                timestamp: reading.timestamp,
+                pounds: reading.value,
+                isHealthCorrection: true,
+                healthAction: .deleted
+            )
+        }
+        try commit(updated)
+    }
+
+    func restoreHealthWeighIn(id: UUID) throws {
+        try readLogIfNeeded()
+        var updated = weighIns
+        guard var entry = updated[id], entry.overridesHealthReading else { return }
+        entry.healthAction = .noteOnly
+        updated[id] = entry.note == nil ? nil : entry
         try commit(updated)
     }
 
@@ -168,13 +204,20 @@ final class BodyStore: ObservableObject {
         snapshot = updated
     }
 
-    private nonisolated static func buildWeight(
+    nonisolated static func buildWeight(
         _ healthWeights: [BodyRawSample],
         weighIns: [UUID: BodyWeighIn]
     ) -> BodySeries {
-        // A correction keeps the Health sample's ID, so each reading appears only once.
-        let samples = healthWeights.filter { weighIns[$0.id] == nil } + weighIns.values.map(\.sample)
-        return BodyTrendEngine.build(samples: samples, kind: .weight, preferredSampleIDs: Set(weighIns.keys))
+        let savedReadings = weighIns.values.filter { $0.healthAction == nil }
+        let healthReadings = healthWeights.filter { reading in
+            guard let saved = weighIns[reading.id] else { return true }
+            return saved.healthAction == .noteOnly
+        }
+        return BodyTrendEngine.build(
+            samples: healthReadings + savedReadings.map(\.sample),
+            kind: .weight,
+            preferredSampleIDs: Set(savedReadings.map(\.id))
+        )
     }
 
     /// Refreshes and waits for the result, for pull to refresh.

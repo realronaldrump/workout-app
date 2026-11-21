@@ -9,27 +9,43 @@ struct BodyRecentChart: View {
     let calendar: Calendar
 
     var body: some View {
+        let weightDomain = weightDomain
         Chart {
-            ForEach(days) { day in
-                if let pounds = day.reading {
-                    PointMark(x: .value("Date", day.day), y: .value("Weight", pounds))
-                        .symbolSize(20)
-                        .foregroundStyle(Theme.Colors.textSecondary.opacity(0.60))
+            if let line = trendLine {
+                ForEach(line) { point in
+                    AreaMark(
+                        x: .value("Date", point.date),
+                        yStart: .value("Chart floor", weightDomain.lowerBound),
+                        yEnd: .value("Trend", point.value)
+                    )
+                    .foregroundStyle(.linearGradient(
+                        colors: [BodyFormat.weightTint.opacity(0.23), BodyFormat.weightTint.opacity(0.02)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ))
                 }
             }
 
-            if let rate, let last = days.last, let endWeight = rate.fittedWeightAtEnd,
-               !rate.isSteady || abs(rate.change) < 0.5,
-               let start = calendar.date(byAdding: .day, value: 1 - rate.windowDays, to: last.day) {
-                LineMark(x: .value("Date", start), y: .value("Trend", endWeight - rate.change))
+            ForEach(days) { day in
+                if let pounds = day.reading {
+                    PointMark(x: .value("Date", day.day), y: .value("Weight", pounds))
+                        .symbolSize(25)
+                        .foregroundStyle(Theme.Colors.textSecondary.opacity(0.70))
+                }
+            }
+
+            if let line = trendLine, let endpoint = line.last {
+                ForEach(line) { point in
+                    LineMark(x: .value("Date", point.date), y: .value("Trend", point.value))
+                        .foregroundStyle(BodyFormat.weightTint)
+                        .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
+                }
+                PointMark(x: .value("Date", endpoint.date), y: .value("Trend", endpoint.value))
+                    .symbolSize(55)
                     .foregroundStyle(BodyFormat.weightTint)
-                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                LineMark(x: .value("Date", last.day), y: .value("Trend", endWeight))
-                    .foregroundStyle(BodyFormat.weightTint)
-                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
             }
         }
-        .chartXScale(domain: domain, range: .plotDimension(startPadding: 4, endPadding: 4))
+        .chartXScale(domain: domain, range: .plotDimension(startPadding: 5, endPadding: 5))
         .chartYScale(domain: weightDomain)
         .chartXAxis {
             AxisMarks(values: tickDates) { _ in
@@ -46,11 +62,20 @@ struct BodyRecentChart: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
             }
         }
-        .frame(height: 125)
+        .frame(height: 151)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Weight trend chart")
         .accessibilityValue(SharedFormatters.count(days.count, "weigh-in"))
         .accessibilityIdentifier("body-weight-chart")
+    }
+
+    private var trendLine: [TimeSeriesPoint]? {
+        guard let rate, !rate.isSteady || abs(rate.change) < 0.5,
+              let last = days.last, let endWeight = rate.fittedWeightAtEnd else { return nil }
+        return [
+            TimeSeriesPoint(date: domain.lowerBound, value: endWeight - rate.change),
+            TimeSeriesPoint(date: last.day, value: endWeight)
+        ]
     }
 
     private var tickDates: [Date] {
@@ -69,9 +94,7 @@ struct BodyRecentChart: View {
 
     private var weightDomain: ClosedRange<Double> {
         var values = days.compactMap(\.reading)
-        if let rate, let endWeight = rate.fittedWeightAtEnd {
-            values.append(contentsOf: [endWeight, endWeight - rate.change])
-        }
+        if let line = trendLine { values.append(contentsOf: line.map(\.value)) }
         let low = values.min() ?? 0
         let high = values.max() ?? low
         let center = (low + high) / 2
