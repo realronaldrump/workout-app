@@ -27,7 +27,7 @@ struct HealthCategoryDetailView: View {
             ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                     if let model {
-                        categoryHeader(rangeLabel: model.rangeLabel)
+                        categoryHeader
 
                         HealthDateRangeSection(earliestDate: model.earliestDate)
 
@@ -46,7 +46,7 @@ struct HealthCategoryDetailView: View {
                             unavailableMetricsDisclosure(model.unavailable)
                         }
                     } else if hasComputedOnce {
-                        categoryHeader(rangeLabel: dateRangeContext.rangeLabel(earliest: healthManager.dailySnapshot.earliestDate))
+                        categoryHeader
                         HealthDateRangeSection(earliestDate: healthManager.dailySnapshot.earliestDate)
                         emptyState
                     } else {
@@ -59,8 +59,7 @@ struct HealthCategoryDetailView: View {
                 .contentColumn()
             }
         }
-        .navigationTitle(category.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .collapsingTitle(category.title)
         .task(id: refreshKey) {
             await recompute()
         }
@@ -68,18 +67,13 @@ struct HealthCategoryDetailView: View {
 
     // MARK: - Header
 
-    private func categoryHeader(rangeLabel: String) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Text(category.title)
-                .font(Theme.Typography.screenTitle)
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Text(category.subtitle)
-                .font(Theme.Typography.subheadline)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    private var categoryHeader: some View {
+        StatsPageHeader(
+            eyebrow: "Health",
+            title: category.title,
+            subtitle: category.subtitle,
+            systemImage: category.icon
+        )
     }
 
     // MARK: - Spotlight
@@ -94,17 +88,16 @@ struct HealthCategoryDetailView: View {
         } label: {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                 HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
-                    TintMark(tint: metric.accentColor, height: 20)
+                    Image(systemName: metric.icon)
+                        .font(Theme.Iconography.title3Strong)
+                        .foregroundStyle(metric.accentColor)
+                        .accessibilityHidden(true)
                     Text(metric.title)
                         .font(Theme.Typography.sectionHeader2)
                         .foregroundStyle(Theme.Colors.textPrimary)
-                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     Spacer(minLength: Theme.Spacing.sm)
-
-                    if let delta = snapshot.previousDelta {
-                        DeltaTag(delta: delta, suffix: "vs prior")
-                    }
 
                     Image(systemName: "chevron.right")
                         .font(Theme.Typography.caption)
@@ -116,7 +109,7 @@ struct HealthCategoryDetailView: View {
                 // labelled figure rather than the headline it used to be.
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                     HStack(alignment: .lastTextBaseline, spacing: 6) {
-                        Text(analysis.mean.map(metric.formatDisplay) ?? "--")
+                        Text((analysis.mean ?? analysis.samples.last?.value).map(metric.formatDisplay) ?? "--")
                             .font(Theme.Typography.numberLarge)
                             .foregroundStyle(Theme.Colors.textPrimary)
                             .lineLimit(1)
@@ -126,9 +119,18 @@ struct HealthCategoryDetailView: View {
                             .foregroundStyle(Theme.Colors.textSecondary)
                     }
 
-                    Text("Daily average over \(analysis.completed.count) \(metric.dailyNoun)\(analysis.completed.count == 1 ? "" : "s")")
-                        .font(Theme.Typography.subheadline)
-                        .foregroundStyle(Theme.Colors.textSecondary)
+                    if analysis.completed.isEmpty {
+                        Text("Today so far")
+                            .font(Theme.Typography.subheadline)
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                    } else {
+                        Text("Average over " + SharedFormatters.count(analysis.completed.count, metric.dailyNoun))
+                            .font(Theme.Typography.subheadline)
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                        if let delta = snapshot.previousDelta {
+                            DeltaTag(delta: delta, suffix: "vs prior")
+                        }
+                    }
                 }
 
                 if analysis.samples.count >= 2 {
@@ -157,12 +159,19 @@ struct HealthCategoryDetailView: View {
                     )
                     SpotlightStat(
                         label: analysis.isTodayPartial ? "Today so far" : "Latest",
-                        value: analysis.todaySample.map { metric.formatDisplay($0.value) } ?? "--",
+                        value: analysis.samples.last.map { metric.formatDisplay($0.value) } ?? "--",
                         unit: metric.displayUnit
                     )
                 }
             }
             .padding(Theme.Spacing.lg)
+            .background {
+                RoundedRectangle(cornerRadius: Theme.CornerRadius.xlarge, style: .continuous)
+                    .fill(LinearGradient(
+                        colors: [metric.accentColor.opacity(0.10), .clear],
+                        startPoint: .topTrailing, endPoint: .center
+                    ))
+            }
             .softCard()
             .contentShape(.rect)
         }
@@ -242,7 +251,6 @@ struct HealthCategoryDetailView: View {
         let earliestDate = snapshot.earliestDate
         let reference = Date()
         let resolvedRange = dateRangeContext.resolvedRange(reference: reference, earliest: earliestDate)
-        let rangeLabel = dateRangeContext.rangeLabel(reference: reference, earliest: earliestDate)
         let ranges = HealthDayComparisonRanges(
             resolvedRange: resolvedRange,
             comparesPreviousPeriod: dateRangeContext.selectedRange != .allTime
@@ -283,7 +291,6 @@ struct HealthCategoryDetailView: View {
             secondary: snapshots.filter { $0.metric != spotlight.metric },
             unavailable: metrics.filter { metric in !snapshots.contains { $0.metric == metric } },
             insights: MetricNarrative.insights(for: spotlight.analysis),
-            rangeLabel: rangeLabel,
             earliestDate: earliestDate
         )
         hasComputedOnce = true
@@ -307,11 +314,14 @@ private struct CategoryMetricRow: View {
         layout {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: Theme.Spacing.sm) {
-                    TintMark(tint: metric.accentColor)
+                    Image(systemName: metric.icon)
+                        .font(Theme.Iconography.mediumStrong)
+                        .foregroundStyle(metric.accentColor)
+                        .accessibilityHidden(true)
                     Text(metric.title)
                         .font(Theme.Typography.headline)
                         .foregroundStyle(Theme.Colors.textPrimary)
-                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if let delta = snapshot.previousDelta {
                     DeltaTag(delta: delta, suffix: "vs prior")
@@ -319,13 +329,13 @@ private struct CategoryMetricRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if !dynamicTypeSize.isAccessibilitySize, analysis.samples.count >= 2 {
-                Sparkline(values: analysis.samples.map(\.value), tint: metric.accentColor, areaFill: false)
-                    .frame(width: 72, height: 30)
+            if dynamicTypeSize <= .large, analysis.samples.count >= 2 {
+                MetricMiniChart(metric: metric, analysis: analysis, height: 30)
+                    .frame(width: 58)
             }
 
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(analysis.mean.map(metric.formatDisplay) ?? "--")
+                Text((analysis.mean ?? analysis.samples.last?.value).map(metric.formatDisplay) ?? "--")
                     .font(Theme.Typography.number)
                     .foregroundStyle(Theme.Colors.textPrimary)
                     .lineLimit(1)
@@ -334,7 +344,7 @@ private struct CategoryMetricRow: View {
                     .font(Theme.Typography.caption)
                     .foregroundStyle(Theme.Colors.textSecondary)
             }
-            .frame(minWidth: 96, alignment: .trailing)
+            .frame(minWidth: dynamicTypeSize.isAccessibilitySize ? 0 : 84, alignment: .trailing)
         }
         .ledgerRow(showsRule: showsRule)
         .contentShape(.rect)
@@ -365,7 +375,7 @@ private struct SpotlightStat: View {
             Text(label)
                 .font(Theme.Typography.caption)
                 .foregroundStyle(Theme.Colors.textSecondary)
-                .lineLimit(1)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }
@@ -395,7 +405,6 @@ private struct CategoryScreenModel {
     let secondary: [CategoryMetricSnapshot]
     let unavailable: [HealthMetric]
     let insights: [MetricInsight]
-    let rangeLabel: String
     let earliestDate: Date?
 }
 

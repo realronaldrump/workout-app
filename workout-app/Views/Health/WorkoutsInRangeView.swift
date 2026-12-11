@@ -14,28 +14,35 @@ struct WorkoutsInRangeView: View {
             AdaptiveBackground()
 
             ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     StatsPageHeader(
                         eyebrow: rangeLabel,
                         title: "Workouts",
                         subtitle: SharedFormatters.count(sortedWorkouts.count, "session"),
                         systemImage: "calendar"
                     )
+                    .padding(.bottom, Theme.Spacing.lg)
 
                     if sortedWorkouts.isEmpty {
-                        Text("No workouts in this range.")
-                            .font(Theme.Typography.body)
-                            .foregroundStyle(Theme.Colors.textSecondary)
-                            .padding(Theme.Spacing.xl)
-                            .softCard(elevation: 1)
+                        EmptyStateCard(
+                            title: "No sessions in this range",
+                            message: "Choose a different date range in Workout health.",
+                            icon: "calendar",
+                            tint: Theme.Colors.accent
+                        )
                     } else {
-                        ForEach(sortedWorkouts) { workout in
-                            WorkoutHistoryRow(workout: workout)
+                        ForEach(Array(sortedWorkouts.enumerated()), id: \.element.id) { index, workout in
+                            WorkoutHistoryRow(
+                                workout: workout,
+                                showsRule: index > 0,
+                                continuesTimeline: index < sortedWorkouts.count - 1
+                            )
                         }
                     }
                 }
-                .padding(.vertical, Theme.Spacing.xxl)
-                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.top, Theme.Spacing.md)
+                .padding(.bottom, Theme.Spacing.xxl)
+                .padding(.horizontal, Theme.Layout.screenGutter)
                 .contentColumn()
             }
         }

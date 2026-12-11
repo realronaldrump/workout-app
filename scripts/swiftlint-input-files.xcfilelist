@@ -141,3 +141,6 @@ $(SRCROOT)/workout-app/Views/Body/BodySheets.swift
 $(SRCROOT)/workout-app/Views/Body/BodyTrendChart.swift
 $(SRCROOT)/workout-app/Views/Body/BodyFormat.swift
 $(SRCROOT)/workout-appTests/BodyTrendEngineTests.swift
+$(SRCROOT)/workout-app/Views/Components/PlateSculpture.swift
+$(SRCROOT)/workout-app/Views/Components/WorkoutHistoryRow.swift
+$(SRCROOT)/workout-app/Views/Health/HealthReadingRows.swift

@@ -4,9 +4,11 @@ struct QuickStartView: View {
     let exerciseName: String?
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var sessionManager: WorkoutSessionManager
     @EnvironmentObject private var dataManager: WorkoutDataManager
     @EnvironmentObject private var gymProfilesManager: GymProfilesManager
+    @AppStorage("weightIncrement") private var weightIncrement = 2.5
 
     @State private var workoutName: String
     @State private var selectedGymId: UUID?
@@ -28,9 +30,11 @@ struct QuickStartView: View {
                     if let active = sessionManager.activeSession {
                         activeSessionSection(active)
                     } else {
-                        readySection
-                        if exerciseName == nil && !recentWorkouts.isEmpty { repeatSection }
                         customizationSection
+                        if exerciseName == nil {
+                            let options = recentWorkouts
+                            if !options.isEmpty { repeatSection(options) }
+                        }
                     }
                 }
                 .padding(.horizontal, Theme.Layout.screenGutter)
@@ -58,6 +62,7 @@ struct QuickStartView: View {
                 VStack(spacing: Theme.Spacing.sm) {
                     AppPrimaryButton(
                         title: sessionManager.activeSession == nil ? "Start workout" : "Resume workout",
+                        systemImage: "play.fill",
                         isEnabled: !isStartingSession && !sessionManager.isFinishing
                     ) {
                         if sessionManager.activeSession == nil {
@@ -84,7 +89,7 @@ struct QuickStartView: View {
                 .padding(.horizontal, Theme.Layout.screenGutter)
                 .padding(.top, Theme.Spacing.sm)
                 .padding(.bottom, Theme.Spacing.xs)
-                .background(Theme.Colors.ground)
+                .background(.bar)
             }
         }
         .disabled(isStartingSession || sessionManager.isFinishing)
@@ -111,7 +116,7 @@ struct QuickStartView: View {
 
     private func activeSessionSection(_ active: ActiveWorkoutSession) -> some View {
         let exerciseCount = active.exercises.count
-        let setCount = active.exercises.reduce(0) { $0 + $1.sets.count }
+        let setCount = active.exercises.reduce(0) { $0 + $1.sets.filter(\.isCompleted).count }
 
         return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             HStack(spacing: Theme.Spacing.sm) {
@@ -129,58 +134,69 @@ struct QuickStartView: View {
                 .minimumScaleFactor(0.7)
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.lg) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 Text(active.startedAt, style: .timer)
                     .font(Theme.Typography.timer)
                     .monospacedDigit()
-                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .foregroundStyle(Theme.Colors.accent)
                     .accessibilityLabel("Elapsed time")
-                Text("\(SharedFormatters.count(exerciseCount, "exercise")), \(SharedFormatters.count(setCount, "set"))")
+                Text("\(SharedFormatters.count(exerciseCount, "exercise")) · \(SharedFormatters.count(setCount, "set")) logged")
                     .font(Theme.Typography.subheadline)
                     .foregroundStyle(Theme.Colors.textSecondary)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Theme.Spacing.lg)
+        .softCard()
     }
 
     private var recentWorkouts: [Workout] {
         var seen = Set<String>()
-        return dataManager.workouts.sorted { $0.date > $1.date }.filter {
-            !$0.exercises.isEmpty && seen.insert($0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()).inserted
-        }.prefix(4).map { $0 }
+        var recent: [Workout] = []
+        // WorkoutDataManager merges both sources newest first.
+        for workout in dataManager.workouts where !workout.exercises.isEmpty {
+            let key = workout.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard seen.insert(key).inserted else { continue }
+            recent.append(workout)
+            if recent.count == 4 { break }
+        }
+        return recent
     }
 
-    private var repeatSection: some View {
+    private func repeatSection(_ workouts: [Workout]) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             SectionHeading(
-                title: "Start from",
+                title: "Starting point",
                 help: "Repeating copies the exercises and sets. Mark each set complete as you finish it."
             )
 
             VStack(spacing: 0) {
                 startOption(
-                    title: "A blank workout",
+                    title: "Blank workout",
                     detail: "Add exercises as you go",
                     isSelected: selectedWorkout == nil,
-                    showsRule: false
+                    workout: nil
                 ) {
                     selectedWorkout = nil
                     workoutName = Self.defaultWorkoutName(for: exerciseName)
                 }
 
-                ForEach(recentWorkouts) { workout in
+                ForEach(workouts) { workout in
                     startOption(
                         title: workout.name,
                         detail: "\(SharedFormatters.count(workout.exercises.count, "exercise")), "
                             + "\(SharedFormatters.count(workout.totalSets, "set")), "
                             + workout.date.formatted(date: .abbreviated, time: .omitted),
                         isSelected: selectedWorkout?.id == workout.id,
-                        showsRule: true
+                        workout: workout
                     ) {
                         selectedWorkout = workout
                         workoutName = workout.name
                     }
                 }
             }
+            .padding(.horizontal, Theme.Spacing.md)
+            .softCard()
         }
     }
 
@@ -188,11 +204,13 @@ struct QuickStartView: View {
         title: String,
         detail: String,
         isSelected: Bool,
-        showsRule: Bool,
+        workout: Workout?,
         action: @escaping () -> Void
     ) -> some View {
         Button {
-            action()
+            isNameFocused = false
+            guard !isSelected else { return }
+            withAnimation(reduceMotion ? nil : Theme.Animation.quick) { action() }
             Haptics.selection()
         } label: {
             HStack(spacing: Theme.Spacing.md) {
@@ -205,98 +223,97 @@ struct QuickStartView: View {
                         .font(Theme.Typography.subheadline)
                         .foregroundStyle(Theme.Colors.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: Theme.Spacing.sm)
-                ZStack {
-                    Circle()
-                        .strokeBorder(isSelected ? Theme.Colors.ink : Theme.Colors.rule, lineWidth: 2)
-                    if isSelected {
-                        Circle()
-                            .fill(Theme.Colors.ink)
-                            .padding(5)
+                    if isSelected, let workout {
+                        Text(workout.exercises.map(\.name).joined(separator: " · "))
+                            .font(Theme.Typography.footnote)
+                            .foregroundStyle(Theme.Colors.accent)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, Theme.Spacing.xs)
+                            .transition(.opacity)
                     }
                 }
-                .frame(width: 24, height: 24)
-                .accessibilityHidden(true)
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: Theme.Spacing.sm)
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(Theme.Iconography.title2Strong)
+                    .foregroundStyle(isSelected ? Theme.Colors.accent : Theme.Colors.decorativeSubtle)
+                    .accessibilityHidden(true)
             }
-            .ledgerRow(showsRule: showsRule)
+            .ledgerRow(showsRule: workout != nil)
         }
         .buttonStyle(PressableCardButtonStyle())
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
-    private var readySection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(resolvedWorkoutName)
-                .font(Theme.Typography.displayHero)
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .lineLimit(2)
-                .minimumScaleFactor(0.7)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-
-            Text(readyDetail)
-                .font(Theme.Typography.callout)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var readyDetail: String {
-        var parts = [selectedGymId == nil ? "No gym set" : "At \(selectedGymLabel)"]
-        if let exerciseName, !exerciseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            parts.append("starting with \(exerciseName)")
-        }
-        return parts.joined(separator: ", ") + "."
-    }
-
     private var customizationSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            SectionHeading(title: "Details")
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text("Workout name")
+                .font(Theme.Typography.captionStrong)
+                .foregroundStyle(Theme.Colors.textSecondary)
 
-            VStack(spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
-                    Text("Name")
-                        .font(Theme.Typography.subheadline)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                        .frame(width: 56, alignment: .leading)
-                    TextField("Workout name", text: $workoutName)
+            HStack(spacing: Theme.Spacing.sm) {
+                TextField(Self.defaultWorkoutName(for: exerciseName), text: $workoutName)
+                    .font(Theme.Typography.sectionHeader)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .minimumScaleFactor(0.65)
+                    .textInputAutocapitalization(.words)
+                    .focused($isNameFocused)
+                    .submitLabel(.done)
+                    .onSubmit { isNameFocused = false }
+                    .accessibilityLabel("Workout name")
+                Button {
+                    if isNameFocused { workoutName = "" }
+                    isNameFocused = true
+                } label: {
+                    Image(systemName: isNameFocused ? "xmark.circle.fill" : "pencil")
+                        .font(Theme.Iconography.title3)
+                        .foregroundStyle(Theme.Colors.accent)
+                        .frame(width: Theme.Layout.minimumTapTarget, height: Theme.Layout.minimumTapTarget)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(AppInteractionButtonStyle())
+                .accessibilityLabel(isNameFocused ? "Clear workout name" : "Edit workout name")
+            }
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(isNameFocused ? Theme.Colors.accent : Theme.Colors.rule)
+                    .frame(height: isNameFocused ? 2 : 1)
+            }
+
+            Button {
+                isNameFocused = false
+                showingGymPicker = true
+                Haptics.selection()
+            } label: {
+                HStack(spacing: Theme.Spacing.sm) {
+                    Image(systemName: "mappin.and.ellipse")
+                        .foregroundStyle(Theme.Colors.accent)
+                        .accessibilityHidden(true)
+                    Text(selectedGymId == nil ? "Choose a gym" : selectedGymLabel)
                         .font(Theme.Typography.headline)
-                        .textInputAutocapitalization(.words)
-                        .submitLabel(.done)
-                        .focused($isNameFocused)
-                        .onSubmit { isNameFocused = false }
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(Theme.Iconography.mediumStrong)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .accessibilityHidden(true)
+                        .frame(width: Theme.Layout.minimumTapTarget)
                 }
                 .frame(minHeight: Theme.Layout.minimumTapTarget)
-                .ledgerRow(showsRule: false, verticalPadding: Theme.Spacing.sm)
+                .contentShape(.rect)
+            }
+            .buttonStyle(PressableCardButtonStyle())
+            .accessibilityHint("Opens gym selection")
 
-                Button {
-                    isNameFocused = false
-                    showingGymPicker = true
-                    Haptics.selection()
-                } label: {
-                    HStack(spacing: Theme.Spacing.md) {
-                        Text("Gym")
-                            .font(Theme.Typography.subheadline)
-                            .foregroundStyle(Theme.Colors.textSecondary)
-                            .frame(width: 56, alignment: .leading)
-                        Text(selectedGymLabel)
-                            .font(Theme.Typography.headline)
-                            .foregroundStyle(Theme.Colors.textPrimary)
-                        Spacer(minLength: Theme.Spacing.sm)
-                        Image(systemName: "chevron.right")
-                            .font(Theme.Typography.captionBold)
-                            .foregroundStyle(Theme.Colors.textTertiary)
-                            .accessibilityHidden(true)
-                    }
-                    .frame(minHeight: Theme.Layout.minimumTapTarget)
-                    .ledgerRow(verticalPadding: Theme.Spacing.sm)
-                }
-                .buttonStyle(PressableCardButtonStyle())
-                .accessibilityHint("Opens gym selection")
+            if let exerciseName, !exerciseName.isEmpty {
+                Label("First exercise · \(exerciseName)", systemImage: "dumbbell")
+                    .font(Theme.Typography.callout)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .padding(Theme.Spacing.lg)
+        .softCard()
     }
 
     private var gymPicker: some View {
@@ -353,7 +370,7 @@ struct QuickStartView: View {
                 WorkoutRepeatHelper.repeatWorkout(
                     selectedWorkout,
                     gymProfileId: selectedGymId,
-                    weightIncrement: 2.5,
+                    weightIncrement: weightIncrement,
                     sessionManager: sessionManager,
                     dataManager: dataManager
                 )

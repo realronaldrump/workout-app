@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Full-width primary action used at the end of focused flows: an ink capsule.
+/// Full-width primary action used in focused flows.
 struct AppPrimaryButton: View {
     let title: String
     var systemImage: String? = nil
@@ -27,38 +27,49 @@ struct AppPrimaryButton: View {
     }
 }
 
-/// Solid ink capsule. Disabled drops to the strong neutral step.
+/// A raised cobalt action settles on press. The disabled state is flat.
 struct BrandPrimaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = Capsule(style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.CornerRadius.large, style: .continuous)
         let isPressed = configuration.isPressed && isEnabled
         configuration.label
             .foregroundStyle(isEnabled ? Theme.Colors.onAccent : Theme.Colors.textTertiary)
             .padding(.horizontal, Theme.Spacing.lg)
-            .background(shape.fill(isEnabled ? Theme.Colors.accent : Theme.Colors.panelStrong))
+            .background {
+                if isEnabled {
+                    shape.fill(Theme.accentGradient)
+                        .overlay {
+                            shape.strokeBorder(.white.opacity(0.18), lineWidth: 1)
+                        }
+                        .shadow(color: Theme.Colors.accentEdge.opacity(isPressed ? 0.06 : 0.19),
+                                radius: isPressed ? 2 : 7, y: isPressed ? 0 : 4)
+                } else {
+                    shape.fill(Theme.Colors.panelStrong)
+                }
+            }
             .contentShape(shape)
-            .opacity(isPressed ? 0.82 : 1)
+            .opacity(isPressed ? 0.9 : 1)
             .scaleEffect(isPressed && !reduceMotion ? 0.98 : 1)
             .animation(reduceMotion ? nil : Theme.Animation.quick, value: isPressed)
             .animation(reduceMotion ? nil : Theme.Animation.quick, value: isEnabled)
     }
 }
 
-/// Outlined capsule for the second action next to a primary one.
+/// A quieter action with the same footprint as the primary control.
 struct BrandSecondaryButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = Capsule(style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.CornerRadius.large, style: .continuous)
         configuration.label
             .foregroundStyle(isEnabled ? Theme.Colors.textPrimary : Theme.Colors.textTertiary)
             .padding(.horizontal, Theme.Spacing.lg)
-            .background(shape.fill(configuration.isPressed ? Theme.Colors.panelStrong : Color.clear))
-            .overlay(shape.strokeBorder(Theme.Colors.rule, lineWidth: 1.5))
+            .background(shape.fill(configuration.isPressed ? Theme.Colors.panelStrong : Theme.Colors.panel))
+            .overlay(shape.strokeBorder(Theme.Colors.rule, lineWidth: 1))
             .contentShape(shape)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             .animation(reduceMotion ? nil : Theme.Animation.quick, value: configuration.isPressed)

@@ -13,6 +13,7 @@ struct PerformanceWeeklyChart: View {
     let weeks: [PerformanceWeeklyCount]
     @Binding var selectedWeekStart: Date?
     var averageOverride: Double?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var average: Double {
         if let averageOverride {
@@ -24,11 +25,15 @@ struct PerformanceWeeklyChart: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Last \(weeks.count) weeks")
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.textSecondary)
-                Spacer()
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            layout {
+                Text(inspectorText)
+                    .font(Theme.Typography.captionStrong)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .contentTransition(.numericText())
+                if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                 Text("Avg \(String(format: "%.1f", average))/wk")
                     .font(Theme.Typography.captionBold)
                     .foregroundColor(Theme.Colors.accent)
@@ -40,17 +45,9 @@ struct PerformanceWeeklyChart: View {
                         x: .value("Week", week.weekStart, unit: .weekOfYear),
                         y: .value("Workouts", week.count)
                     )
-                    .foregroundStyle(
-                        selectedWeekStart == nil || isSelected(week.weekStart)
-                            ? Theme.Colors.accent
-                            : Theme.Colors.accent.opacity(0.35)
-                    )
-                    .cornerRadius(3)
-                    .opacity(
-                        selectedWeekStart == nil && week.count < Int(ceil(average))
-                            ? 0.45
-                            : 1
-                    )
+                    .foregroundStyle(Theme.accentGradient)
+                    .cornerRadius(5)
+                    .opacity(selectedWeekStart == nil || isSelected(week.weekStart) ? 1 : 0.28)
 
                     if isSelected(week.weekStart) {
                         RuleMark(x: .value("Selected week", week.weekStart, unit: .weekOfYear))
@@ -63,9 +60,9 @@ struct PerformanceWeeklyChart: View {
                     .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
                     .foregroundStyle(Theme.Colors.textTertiary)
             }
-            .chartXSelection(value: $selectedWeekStart)
+            .chartXSelection(value: weekSelection)
             .chartXAxis {
-                AxisMarks(values: .stride(by: .weekOfYear, count: 2)) { _ in
+                AxisMarks(values: .stride(by: .weekOfYear, count: axisStride)) { _ in
                     AxisValueLabel(format: .dateTime.month(.abbreviated).day())
                 }
             }
@@ -89,6 +86,37 @@ struct PerformanceWeeklyChart: View {
             .accessibilityHint("Swipe up or down to focus a week and its workouts.")
             .accessibilityAdjustableAction(adjustSelection)
         }
+    }
+
+    private var axisStride: Int {
+        let labels = dynamicTypeSize.isAccessibilitySize ? 2.0 : 4.0
+        return max(1, Int(ceil(Double(weeks.count) / labels)))
+    }
+
+    private var weekSelection: Binding<Date?> {
+        Binding(
+            get: { selectedWeekStart },
+            set: { value in
+                guard let value else {
+                    selectedWeekStart = nil
+                    return
+                }
+                let start = weeks.first {
+                    Calendar.current.isDate($0.weekStart, equalTo: value, toGranularity: .weekOfYear)
+                }?.weekStart
+                if let start, start != selectedWeekStart {
+                    selectedWeekStart = start
+                    Haptics.selection()
+                }
+            }
+        )
+    }
+
+    private var inspectorText: String {
+        guard let selected = weeks.first(where: { isSelected($0.weekStart) }) else {
+            return SharedFormatters.count(weeks.count, "calendar week")
+        }
+        return "\(selected.weekStart.formatted(.dateTime.month(.abbreviated).day())) · \(SharedFormatters.count(selected.count, "workout"))"
     }
 
     private func isSelected(_ date: Date) -> Bool {

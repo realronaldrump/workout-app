@@ -7,7 +7,7 @@ struct SleepSourceAttributionView: View {
         HStack(spacing: Theme.Spacing.xs) {
             VStack(alignment: .leading, spacing: 2) {
                 if let sourceName = summary.primarySourceName, !sourceName.isEmpty {
-                    Text("Source: \(sourceName)")
+                    Text(sourceName)
                         .font(Theme.Typography.caption)
                         .foregroundStyle(Theme.Colors.textTertiary)
                 }
@@ -204,8 +204,9 @@ struct HealthDataView: View {
     private func readingList(title: String, readings: [Reading]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title)
-                .font(Theme.Typography.subheadlineStrong)
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .font(Theme.Typography.title4Bold)
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .accessibilityAddTraits(.isHeader)
                 .padding(.bottom, Theme.Spacing.xs)
 
             ForEach(readings) { reading in
@@ -217,11 +218,11 @@ struct HealthDataView: View {
                         TintMark(tint: reading.tint)
                         Text(reading.label)
                             .font(Theme.Typography.callout)
-                            .foregroundStyle(Theme.Colors.textPrimary)
+                            .foregroundStyle(Theme.Colors.textSecondary)
                     }
                     if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: Theme.Spacing.sm) }
                     Text(reading.value)
-                        .font(Theme.Typography.callout)
+                        .font(Theme.Typography.calloutStrong)
                         .monospacedDigit()
                         .foregroundStyle(Theme.Colors.textPrimary)
                 }
@@ -247,7 +248,9 @@ struct HealthDataView: View {
             }
             .accessibilityElement(children: .combine)
 
-            SleepStageStrip(summary: summary)
+            if !summary.stageDurations.isEmpty {
+                SleepStageStrip(summary: summary)
+            }
 
             SleepSourceAttributionView(summary: summary)
         }
@@ -314,9 +317,9 @@ struct HealthDataSummaryView: View {
 
     private func compactMetric(icon: String, value: String, unit: String, color: Color) -> some View {
         HStack(spacing: 4) {
-            RoundedRectangle(cornerRadius: 1, style: .continuous)
-                .fill(color)
-                .frame(width: 3, height: 11)
+            Image(systemName: icon)
+                .font(Theme.Iconography.small)
+                .foregroundStyle(color)
                 .accessibilityHidden(true)
 
             Text(value)
@@ -348,8 +351,8 @@ struct HeartRateZoneStrip: View {
                 let available = max(geometry.size.width - spacing * CGFloat(max(filled.count - 1, 0)), 0)
                 HStack(spacing: spacing) {
                     ForEach(filled) { zone in
-                        Rectangle()
-                            .fill(zone.color)
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .fill(zone.color.gradient)
                             .frame(width: max(available * zone.fraction, 2))
                     }
                 }
@@ -357,7 +360,7 @@ struct HeartRateZoneStrip: View {
             }
             .frame(height: 14)
 
-            HStack(spacing: Theme.Spacing.md) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 66), alignment: .leading)], spacing: Theme.Spacing.sm) {
                 ForEach(zones) { zone in
                     HStack(spacing: 4) {
                         RoundedRectangle(cornerRadius: 1, style: .continuous)
@@ -438,8 +441,8 @@ struct SleepStageStrip: View {
                 let available = max(geometry.size.width - spacing * CGFloat(max(stages.count - 1, 0)), 0)
                 HStack(spacing: spacing) {
                     ForEach(stages, id: \.0) { stage, fraction in
-                        Rectangle()
-                            .fill(stage.tint)
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .fill(stage.tint.gradient)
                             .frame(width: max(available * fraction, 2))
                     }
                 }
@@ -447,7 +450,7 @@ struct SleepStageStrip: View {
             }
             .frame(height: 14)
 
-            HStack(spacing: Theme.Spacing.md) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), alignment: .leading)], spacing: Theme.Spacing.sm) {
                 ForEach(stages, id: \.0) { stage, fraction in
                     HStack(spacing: 4) {
                         RoundedRectangle(cornerRadius: 1, style: .continuous)

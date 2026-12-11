@@ -120,10 +120,16 @@ struct BodyGoalSheet: View {
                     }
                     .padding(.horizontal, Theme.Spacing.lg)
                     .frame(minHeight: 64)
-                    .background(
-                        RoundedRectangle(cornerRadius: Theme.CornerRadius.large, style: .continuous)
-                            .fill(Theme.Colors.panelInset)
-                    )
+                    .softCard(cornerRadius: Theme.CornerRadius.large)
+                    if let goal, let trend, canSave {
+                        Label(
+                            "\(BodyFormat.signedWeight(goal - trend)) from your moving average",
+                            systemImage: "target"
+                        )
+                        .font(Theme.Typography.subheadlineStrong)
+                        .foregroundStyle(BodyFormat.weightTint)
+                        .contentTransition(.numericText())
+                    }
 
                     if let validationMessage {
                         Text(validationMessage)
@@ -314,17 +320,23 @@ private struct BodyMonthDetail: View {
 
         return LazyVStack(alignment: .leading, spacing: Theme.Spacing.lg) {
             if let lastDay = series.calendar.date(byAdding: .day, value: -1, to: month.end) {
-                BodyTrendChart(
-                    series: series,
-                    domain: month.start...lastDay,
-                    showsReadings: true,
-                    goal: nil,
-                    workoutDays: [],
-                    tint: BodyFormat.weightTint,
-                    height: 180,
-                    xAxisDateFormat: .dateTime.day(),
-                    selection: $selection
-                )
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    BodyChartReadout(
+                        series: series, selection: selection,
+                        summary: SharedFormatters.count(readings.count, "weigh-in")
+                    )
+                    BodyTrendChart(
+                        series: series,
+                        domain: month.start...lastDay,
+                        showsReadings: true,
+                        goal: nil,
+                        workoutDays: [],
+                        tint: BodyFormat.weightTint,
+                        height: 180,
+                        xAxisDateFormat: .dateTime.day(),
+                        selection: $selection
+                    )
+                }
                 .padding(Theme.Spacing.md)
                 .softCard()
             }
@@ -507,8 +519,7 @@ struct BodyReadingsLog: View {
     }
 
     private func monthCard(_ month: Month) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.CornerRadius.large)
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             NavigationLink {
                 BodyMonthDetail(start: month.start)
             } label: {
@@ -516,6 +527,11 @@ struct BodyReadingsLog: View {
                     Text(month.start.formatted(.dateTime.month(.wide).year()))
                         .font(Theme.Typography.title4)
                     Spacer()
+                    if !dynamicTypeSize.isAccessibilitySize, month.entries.count > 1 {
+                        Sparkline(values: month.entries.reversed().map { $0.day.trend }, tint: BodyFormat.weightTint)
+                            .frame(width: 66, height: 20)
+                            .padding(.trailing, Theme.Spacing.sm)
+                    }
                     Image(systemName: "chevron.right")
                         .font(Theme.Typography.captionBold)
                         .foregroundStyle(Theme.Colors.textSecondary)
@@ -552,8 +568,7 @@ struct BodyReadingsLog: View {
         .foregroundStyle(Theme.Colors.textPrimary)
         .padding(.horizontal, Theme.Spacing.md)
         .padding(.bottom, Theme.Spacing.sm)
-        .background(Theme.Colors.panel, in: shape)
-        .overlay { shape.strokeBorder(Theme.Colors.rule, lineWidth: 1).allowsHitTesting(false) }
+        .softCard(cornerRadius: Theme.CornerRadius.large)
     }
 
     private var tableHeader: some View {

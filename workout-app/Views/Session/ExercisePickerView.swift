@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ExercisePickerView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var dataManager: WorkoutDataManager
     @ObservedObject private var relationshipManager = ExerciseRelationshipManager.shared
 
@@ -10,6 +11,7 @@ struct ExercisePickerView: View {
     @State private var settledSearchText = ""
     @State private var allExercises: [String] = []
     @State private var recentExercises: [String] = []
+    @State private var recentDetails: [String: String] = [:]
     @State private var favoriteAggregates: Set<String> = []
     @State private var favoriteMembership: Set<String> = []
     @State private var recentMembership: Set<String> = []
@@ -22,46 +24,10 @@ struct ExercisePickerView: View {
     @State private var selectedNames: [String] = []
 
     var body: some View {
+        let matches = filteredExercises
+        let canCreate = shouldShowCreateOption
         NavigationStack {
             List {
-                if allowsMultipleSelection && !selectedNames.isEmpty {
-                    Section {
-                        ForEach(Array(selectedNames.enumerated()), id: \.element) { index, name in
-                            HStack(spacing: Theme.Spacing.md) {
-                                selectionNumber(index + 1)
-                                Text(name)
-                                    .font(Theme.Typography.headline)
-                                    .foregroundStyle(Theme.Colors.textPrimary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                Spacer(minLength: Theme.Spacing.sm)
-                                Button {
-                                    select(name)
-                                } label: {
-                                    Image(systemName: "minus")
-                                        .font(Theme.Typography.subheadlineBold)
-                                        .foregroundStyle(Theme.Colors.textPrimary)
-                                        .frame(width: Theme.Layout.minimumTapTarget, height: Theme.Layout.minimumTapTarget)
-                                        .contentShape(.rect)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Remove \(name) from selection")
-                            }
-                            .loadedListRow()
-                        }
-                    } header: {
-                        LoadedListHeader(title: "Adding", detail: "In this order")
-                    }
-                }
-
-                if shouldShowCreateOption {
-                    Section {
-                        createRow
-                            .loadedListRow()
-                    } header: {
-                        LoadedListHeader(title: "New exercise")
-                    }
-                }
-
                 if query.isEmpty {
                     if !recentExercises.isEmpty {
                         Section {
@@ -94,19 +60,26 @@ struct ExercisePickerView: View {
                     } header: {
                         LoadedListHeader(title: recentExercises.isEmpty && favorites.isEmpty ? "All exercises" : "Everything else")
                     }
-                } else if filteredExercises.isEmpty {
+                } else if matches.isEmpty && !canCreate {
                     Section {
                         ContentUnavailableView.search(text: query)
                             .listRowBackground(Theme.Colors.ground)
                     }
-                } else {
+                } else if !matches.isEmpty {
                     Section {
-                        ForEach(filteredExercises, id: \.self) { name in
+                        ForEach(matches, id: \.self) { name in
                             exerciseRow(name)
                                 .loadedListRow()
                         }
                     } header: {
-                        LoadedListHeader(title: "Results", detail: SharedFormatters.count(filteredExercises.count, "match", plural: "matches"))
+                        LoadedListHeader(title: "Results", detail: SharedFormatters.count(matches.count, "match", plural: "matches"))
+                    }
+                }
+                if canCreate {
+                    Section {
+                        createRow.loadedListRow()
+                    } header: {
+                        LoadedListHeader(title: "New exercise")
                     }
                 }
             }
@@ -124,8 +97,12 @@ struct ExercisePickerView: View {
             .safeAreaInset(edge: .bottom) {
                 if allowsMultipleSelection {
                     VStack(spacing: Theme.Spacing.xs) {
+                        if !selectedNames.isEmpty {
+                            selectionTray
+                        }
                         AppPrimaryButton(
                             title: selectedNames.isEmpty ? "Pick exercises to add" : "Add \(SharedFormatters.count(selectedNames.count, "exercise"))",
+                            systemImage: selectedNames.isEmpty ? nil : "plus",
                             isEnabled: !selectedNames.isEmpty
                         ) {
                             for name in selectedNames { onSelect(name) }
@@ -136,7 +113,7 @@ struct ExercisePickerView: View {
                     .contentColumn(maxWidth: 640)
                     .padding(.horizontal, Theme.Layout.screenGutter)
                     .padding(.vertical, Theme.Spacing.sm)
-                    .background(Theme.Colors.ground)
+                    .background(.bar)
                 }
             }
             .searchable(text: $searchText, prompt: "Search exercises")
@@ -172,6 +149,66 @@ struct ExercisePickerView: View {
                 refreshFavorites()
             }
         }
+    }
+
+    /// Keep the catalog still when selecting multiple exercises. The tray follows
+    /// new additions and lets the user correct the order without starting over.
+    private var selectionTray: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Theme.Spacing.sm) {
+                    ForEach(Array(selectedNames.enumerated()), id: \.element) { index, name in
+                        Button {
+                            select(name)
+                        } label: {
+                            HStack(spacing: 6) {
+                                selectionNumber(index + 1)
+                                Text(name)
+                                    .font(Theme.Typography.subheadlineStrong)
+                                    .foregroundStyle(Theme.Colors.textPrimary)
+                                Image(systemName: "xmark")
+                                    .font(Theme.Iconography.small)
+                                    .foregroundStyle(Theme.Colors.textSecondary)
+                            }
+                            .padding(.leading, Theme.Spacing.sm)
+                            .padding(.trailing, Theme.Spacing.md)
+                            .frame(minHeight: Theme.Layout.minimumTapTarget)
+                            .background(Theme.Colors.panel, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
+                            .contentShape(.rect)
+                        }
+                        .id(name)
+                        .buttonStyle(AppInteractionButtonStyle())
+                        .accessibilityLabel("Remove \(name) from selection")
+                        .accessibilityValue("Position \(index + 1) of \(selectedNames.count)")
+                        .accessibilityHint("Touch and hold to reorder")
+                        .contextMenu {
+                            if index > 0 {
+                                Button("Move earlier", systemImage: "arrow.left") { move(name, by: -1) }
+                            }
+                            if index + 1 < selectedNames.count {
+                                Button("Move later", systemImage: "arrow.right") { move(name, by: 1) }
+                            }
+                            Button("Remove", systemImage: "minus.circle") { select(name) }
+                        }
+                    }
+                }
+            }
+            .onChange(of: selectedNames) { previous, current in
+                guard current.count > previous.count, let last = current.last else { return }
+                withAnimation(reduceMotion ? nil : Theme.Animation.quick) {
+                    proxy.scrollTo(last, anchor: .trailing)
+                }
+            }
+        }
+    }
+
+    private func move(_ name: String, by distance: Int) {
+        guard let index = selectedNames.firstIndex(of: name),
+              selectedNames.indices.contains(index + distance) else { return }
+        withAnimation(reduceMotion ? nil : Theme.Animation.quick) {
+            selectedNames.swapAt(index, index + distance)
+        }
+        Haptics.selection()
     }
 
     private var query: String {
@@ -256,10 +293,19 @@ struct ExercisePickerView: View {
                 select(name)
             } label: {
                 HStack {
-                    Text(name)
-                        .font(Theme.Typography.headline)
-                        .foregroundStyle(isAdded ? Theme.Colors.textTertiary : Theme.Colors.textPrimary)
-                        .multilineTextAlignment(.leading)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(name)
+                            .font(Theme.Typography.headline)
+                            .foregroundStyle(isAdded ? Theme.Colors.textTertiary :
+                                (isSelected ? Theme.Colors.accent : Theme.Colors.textPrimary))
+                        if let detail = recentDetails[name] {
+                            Text(detail)
+                                .font(Theme.Typography.caption)
+                                .foregroundStyle(Theme.Colors.textSecondary)
+                        }
+                    }
+                    .multilineTextAlignment(.leading)
+                    .padding(.vertical, Theme.Spacing.sm)
                     Spacer(minLength: Theme.Spacing.sm)
                     if isAdded {
                         Text("In workout")
@@ -268,8 +314,9 @@ struct ExercisePickerView: View {
                     } else if let index = selectedNames.firstIndex(of: name) {
                         selectionNumber(index + 1)
                     } else if allowsMultipleSelection {
-                        Circle()
-                            .strokeBorder(Theme.Colors.rule, lineWidth: 2)
+                        Image(systemName: "plus.circle")
+                            .font(Theme.Iconography.title2)
+                            .foregroundStyle(Theme.Colors.accent)
                             .frame(width: 28, height: 28)
                             .accessibilityHidden(true)
                     } else {
@@ -285,6 +332,7 @@ struct ExercisePickerView: View {
             .buttonStyle(.plain)
             .disabled(isAdded)
             .accessibilityLabel(isAdded ? "\(name), already in this workout" : isSelected ? "Deselect \(name)" : "Add \(name)")
+            .accessibilityValue(recentDetails[name] ?? "")
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             .accessibilityIdentifier("exercise-picker-\(name)")
 
@@ -293,7 +341,7 @@ struct ExercisePickerView: View {
             } label: {
                 Image(systemName: isFavorite(name) ? "star.fill" : "star")
                     .font(Theme.Typography.callout)
-                    .foregroundStyle(isFavorite(name) ? Theme.Colors.plateYellow : Theme.Colors.decorativeSubtle)
+                    .foregroundStyle(isFavorite(name) ? Theme.Colors.gold : Theme.Colors.textTertiary)
                     .frame(width: Theme.Layout.minimumTapTarget, height: Theme.Layout.minimumTapTarget)
                     .contentShape(.rect)
             }
@@ -310,7 +358,7 @@ struct ExercisePickerView: View {
         }
     }
 
-    /// The order an exercise will be added in, stamped in an ink disc.
+    /// The position in the workout for a pending selection.
     private func selectionNumber(_ number: Int) -> some View {
         Text("\(number)")
             .font(Theme.Typography.captionBold)
@@ -374,6 +422,13 @@ struct ExercisePickerView: View {
         .prefix(10)
         .map { $0 }
 
+        var details: [String: String] = [:]
+        for name in recentExercises {
+            guard let last = dataManager.getExerciseHistory(for: name).max(by: { $0.date < $1.date }) else { continue }
+            let date = last.date.formatted(.dateTime.month(.abbreviated).day())
+            details[name] = "Last on \(date) · \(SharedFormatters.count(last.sets.count, "set"))"
+        }
+        recentDetails = details
         refreshFavorites(using: resolver)
     }
 

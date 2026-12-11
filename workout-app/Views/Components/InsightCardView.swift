@@ -4,15 +4,7 @@ struct InsightCardView: View {
     let insight: Insight
     var onTap: (() -> Void)?
 
-    /// Records wear the yellow plate; everything else is told in ink.
-    private var markColor: Color {
-        switch insight.type.color {
-        case "yellow": return Theme.Colors.plateYellow
-        case "green": return Theme.Colors.success
-        case "red": return Theme.Colors.error
-        default: return Theme.Colors.decorativeSubtle
-        }
-    }
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Group {
@@ -35,10 +27,9 @@ struct InsightCardView: View {
 
     private func card(showsChevron: Bool) -> some View {
         HStack(alignment: .top, spacing: Theme.Spacing.md) {
-            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                .fill(markColor)
-                .frame(width: 4, height: 36)
-                .accessibilityHidden(true)
+            if !typeSize.isAccessibilitySize {
+                IconTile(systemImage: insight.type.iconName, tint: SharedFormatters.highlightTint(for: insight.type))
+            }
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(insight.title)
@@ -67,19 +58,11 @@ struct InsightCardView: View {
                     .accessibilityHidden(true)
             }
         }
-        .ledgerRow()
+        .multilineTextAlignment(.leading)
+        .padding(Theme.Spacing.md)
+        .softCard()
+        .contentShape(.rect)
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// Subtle press style: card scales slightly on press.
-struct ScaleButtonStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1.0)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.1), value: configuration.isPressed)
     }
 }
 

@@ -16,6 +16,7 @@ struct HighlightItem: Identifiable {
 struct HighlightCardView: View {
     let item: HighlightItem
     var showsRule = true
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Group {
@@ -37,13 +38,22 @@ struct HighlightCardView: View {
     }
 
     private var content: some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.md) {
+        let labels = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
+        return HStack(alignment: .center, spacing: Theme.Spacing.sm) {
+            if !typeSize.isAccessibilitySize {
+                IconTile(systemImage: item.icon, tint: item.isRecord ? Theme.Colors.gold : item.tint)
+            }
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: Theme.Spacing.sm) {
+                labels {
                     if item.isRecord {
                         PRTag()
                     } else {
-                        TagLabel(text: item.title, tint: item.tint)
+                        Text(item.title)
+                            .font(Theme.Typography.captionStrong)
+                            .foregroundStyle(item.tint)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     if let subtitle = item.subtitle {
                         Text(subtitle)
@@ -59,16 +69,16 @@ struct HighlightCardView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Spacer(minLength: Theme.Spacing.sm)
+            Spacer(minLength: 0)
 
             if item.action != nil {
                 Image(systemName: "chevron.right")
                     .font(Theme.Typography.captionBold)
                     .foregroundStyle(Theme.Colors.textTertiary)
-                    .padding(.top, 4)
                     .accessibilityHidden(true)
             }
         }
+        .multilineTextAlignment(.leading)
         .ledgerRow(showsRule: showsRule)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(item.title): \(item.value)\(item.subtitle.map { ", \($0)" } ?? "")")
@@ -78,38 +88,29 @@ struct HighlightCardView: View {
 }
 
 struct HighlightsSectionView: View {
-    let title: String
     let items: [HighlightItem]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var expanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            SectionHeading(title: title)
-
-            if items.isEmpty {
-                EmptyHighlightsView()
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        HighlightCardView(item: item, showsRule: true)
-                            .overlay(alignment: .bottom) {
-                                if index == items.count - 1 {
-                                    Rectangle().fill(Theme.Colors.rule).frame(height: 1)
-                                        .accessibilityHidden(true)
-                                }
-                            }
+            SectionHeading(title: items.count > 1 ? "Highlights" : "Latest result") {
+                if items.count > 1 {
+                    Button {
+                        withAnimation(reduceMotion ? nil : Theme.Animation.smooth) { expanded.toggle() }
+                    } label: {
+                        TextLinkLabel(title: expanded ? "Show less" : "Show all (\(items.count))", showsChevron: false)
                     }
+                    .buttonStyle(AppInteractionButtonStyle())
                 }
             }
+            VStack(spacing: 0) {
+                ForEach(Array(items.prefix(expanded ? items.count : 1).enumerated()), id: \.element.id) { index, item in
+                    HighlightCardView(item: item, showsRule: index > 0)
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.md)
+            .softCard()
         }
-    }
-}
-
-struct EmptyHighlightsView: View {
-    var body: some View {
-        Text("Records and big jumps show up here after a few sessions.")
-            .font(Theme.Typography.subheadline)
-            .foregroundStyle(Theme.Colors.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .ledgerRow()
     }
 }

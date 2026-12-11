@@ -208,21 +208,21 @@ struct HealthEmptyStateActions: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             if dateRangeContext.selectedRange != .allTime {
-                Button("View all time", systemImage: "calendar") {
+                AppPillButton(title: "View all time", systemImage: "calendar", variant: .accent) {
                     dateRangeContext.selectedRange = .allTime
                     Haptics.selection()
                 }
-                .font(Theme.Typography.bodyBold)
-                .frame(minHeight: Theme.Layout.minimumTapTarget)
             }
 
             NavigationLink {
                 HealthPermissionAuditView()
             } label: {
                 Label("Review Health access", systemImage: "heart.text.square")
-                    .font(Theme.Typography.captionBold)
+                    .font(Theme.Typography.subheadlineStrong)
+                    .foregroundStyle(Theme.Colors.accent)
                     .frame(minHeight: Theme.Layout.minimumTapTarget)
             }
+            .buttonStyle(AppInteractionButtonStyle())
         }
     }
 }

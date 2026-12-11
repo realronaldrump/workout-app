@@ -12,12 +12,10 @@ struct OnboardingView: View {
 
     @State private var step = 0
     @State private var showingImportWizard = false
-    @State private var welcomeVisible = false
     @State private var isRequestingHealth = false
     @State private var healthErrorMessage: String?
 
     private let totalSteps = 3
-    private let stepTitles = ["Welcome", "Your workouts", "Apple Health"]
     private let healthReadItems = [
         "Sleep duration and stages",
         "Resting and workout heart rate",
@@ -43,7 +41,7 @@ struct OnboardingView: View {
 
                 footer
             }
-            .padding(.vertical, Theme.Spacing.lg)
+            .padding(.vertical, Theme.Spacing.sm)
             .contentColumn(maxWidth: 640, alignment: .center)
         }
         .interactiveDismissDisabled(isRequestingHealth)
@@ -66,9 +64,6 @@ struct OnboardingView: View {
                     "Onboarding.totalSteps": "\(totalSteps)"
                 ]
             )
-            if newValue == 0 {
-                startWelcomeAnimation()
-            }
         }
         .fullScreenCover(isPresented: $showingImportWizard) {
             StrongImportWizard(
@@ -82,7 +77,7 @@ struct OnboardingView: View {
             guard !isShowing else { return }
             guard step == 1 else { return }
             guard !dataManager.workouts.isEmpty else { return }
-            withAnimation(reduceMotion ? .easeOut(duration: 0.2) : Theme.Animation.spring) {
+            withAnimation(reduceMotion ? nil : Theme.Animation.spring) {
                 step = 2
             }
         }
@@ -104,6 +99,10 @@ struct OnboardingView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(isRequestingHealth)
+                } else {
+                    Text("Welcome")
+                        .font(Theme.Typography.headline)
+                        .foregroundStyle(Theme.Colors.textPrimary)
                 }
                 Spacer()
 
@@ -122,13 +121,16 @@ struct OnboardingView: View {
                 .accessibilityHint("Finishes setup now. You can import data and connect Apple Health later in Settings.")
             }
 
-            HStack(alignment: .center, spacing: Theme.Spacing.md) {
-                OnboardingStepPlates(current: step, total: totalSteps)
-                Text("Step \(step + 1) of \(totalSteps), \(stepTitles[min(step, stepTitles.count - 1)].lowercased())")
-                    .font(Theme.Typography.subheadline)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 6) {
+                ForEach(0..<totalSteps, id: \.self) { index in
+                    Capsule()
+                        .fill(index <= step ? Theme.Colors.accent : Theme.Colors.panelStrong)
+                        .frame(height: 4)
+                }
             }
+            .animation(reduceMotion ? nil : Theme.Animation.smooth, value: step)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Step \(step + 1) of \(totalSteps)")
         }
         .padding(.horizontal, Theme.Layout.screenGutter)
     }
@@ -172,60 +174,47 @@ struct OnboardingView: View {
     private var welcomeStep: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                WordmarkLockup(showTagline: false, alignment: .leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .opacity(welcomeVisible ? 1 : 0)
-                    .offset(y: welcomeVisible || reduceMotion ? 0 : 8)
-                    .animation(reduceMotion ? .easeOut(duration: 0.25) : .spring(response: 0.55, dampingFraction: 0.82), value: welcomeVisible)
-
-                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                    Text("Log every set. See what's working.")
-                        .font(Theme.Typography.title2)
+                WordmarkLockup()
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    Text("Your training log")
+                        .font(Theme.Typography.sectionHeader)
                         .foregroundStyle(Theme.Colors.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    BarbellLoadView(plates: Self.samplePlates, goal: 4, plateHeight: 72, showsDayLabels: false)
-                        .accessibilityHidden(true)
-
-                    Text("Each workout loads a plate on this week's bar. Hit your weekly goal and the bar is full.")
-                        .font(Theme.Typography.subheadline)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Start with your last set’s numbers, adjust the weight or reps, then tap the checkmark to log it.")
+                        .font(Theme.Typography.body)
                         .foregroundStyle(Theme.Colors.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
                 VStack(spacing: 0) {
-                    welcomeRow(title: "Workouts", detail: "Log sets fast, with last time's numbers ready.", showsRule: false)
-                    welcomeRow(title: "Progress", detail: "Records, trends, and how each lift is moving.")
-                    welcomeRow(title: "Apple Health", detail: "Sleep, heart rate, and body weight beside your training.")
+                    welcomeRow(icon: "target", title: "Weekly goal", detail: "The rim of the plate fills with each workout.", showsRule: false)
+                    welcomeRow(icon: "chart.xyaxis.line", title: "Progress", detail: "Follow each lift from your first set to your latest record.")
+                    welcomeRow(icon: "heart.fill", title: "Apple Health", detail: "See sleep, heart rate and weight alongside your training.")
                 }
+                .padding(.horizontal, Theme.Spacing.md)
+                .softCard()
             }
             .padding(.horizontal, Theme.Layout.screenGutter)
             .padding(.vertical, Theme.Spacing.md)
         }
-        .onAppear {
-            startWelcomeAnimation()
-        }
     }
 
-    /// Three sessions of a four-session week, to show the bar before there is any data.
-    private static let samplePlates: [LoadedPlate] = {
-        let start = Calendar.current.startOfDay(for: .now)
-        return [PlateCategory.push, .pull, .legs].enumerated().map { index, category in
-            LoadedPlate(id: UUID(), date: start.addingTimeInterval(Double(index) * 86_400), category: category)
+    private func welcomeRow(icon: String, title: String, detail: String, showsRule: Bool = true) -> some View {
+        HStack(spacing: Theme.Spacing.md) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                IconTile(systemImage: icon, tint: Theme.Colors.accent)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(Theme.Typography.headline)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                Text(detail)
+                    .font(Theme.Typography.subheadline)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
-    }()
-
-    private func welcomeRow(title: String, detail: String, showsRule: Bool = true) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(Theme.Typography.headline)
-                .foregroundStyle(Theme.Colors.textPrimary)
-            Text(detail)
-                .font(Theme.Typography.subheadline)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .ledgerRow(showsRule: showsRule, verticalPadding: Theme.Spacing.sm)
+        .ledgerRow(showsRule: showsRule)
         .accessibilityElement(children: .combine)
     }
 
@@ -266,11 +255,13 @@ struct OnboardingView: View {
                     ) {
                         Haptics.selection()
                         AppAnalytics.shared.track(AnalyticsSignal.onboardingStartFreshSelected)
-                        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : Theme.Animation.spring) {
+                        withAnimation(reduceMotion ? nil : Theme.Animation.spring) {
                             step = 2
                         }
                     }
                 }
+                .padding(.horizontal, Theme.Spacing.md)
+                .softCard()
             }
             .padding(.horizontal, Theme.Layout.screenGutter)
             .padding(.vertical, Theme.Spacing.md)
@@ -286,11 +277,9 @@ struct OnboardingView: View {
     ) -> some View {
         Button(action: action) {
             HStack(alignment: .center, spacing: Theme.Spacing.md) {
-                Image(systemName: systemImage)
-                    .font(Theme.Typography.title4)
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                    .frame(width: 28)
-                    .accessibilityHidden(true)
+                if !dynamicTypeSize.isAccessibilitySize {
+                    IconTile(systemImage: systemImage, tint: Theme.Colors.accent, size: 44)
+                }
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
@@ -309,6 +298,7 @@ struct OnboardingView: View {
                     .foregroundStyle(Theme.Colors.textTertiary)
                     .accessibilityHidden(true)
             }
+            .multilineTextAlignment(.leading)
             .ledgerRow(showsRule: showsRule, verticalPadding: Theme.Spacing.lg)
             .contentShape(.rect)
         }
@@ -321,6 +311,7 @@ struct OnboardingView: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    IconTile(systemImage: "heart.fill", tint: Theme.Colors.error, size: 52)
                     Text("Connect Apple Health")
                         .font(Theme.Typography.sectionHeader)
                         .foregroundStyle(Theme.Colors.textPrimary)
@@ -333,18 +324,20 @@ struct OnboardingView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("What the app reads")
+                    Text("What you can share")
                         .font(Theme.Typography.subheadlineStrong)
                         .foregroundStyle(Theme.Colors.textSecondary)
                         .padding(.bottom, Theme.Spacing.xs)
 
-                    ForEach(Array(healthReadItems.enumerated()), id: \.offset) { index, item in
+                    ForEach(healthReadItems, id: \.self) { item in
                         Text(item)
                             .font(Theme.Typography.callout)
                             .foregroundStyle(Theme.Colors.textPrimary)
                             .ledgerRow(verticalPadding: Theme.Spacing.sm)
                     }
                 }
+                .padding(Theme.Spacing.md)
+                .softCard()
 
                 healthStatusLine
 
@@ -426,7 +419,7 @@ struct OnboardingView: View {
 
         switch step {
         case 0:
-            withAnimation(reduceMotion ? .easeOut(duration: 0.2) : Theme.Animation.spring) {
+            withAnimation(reduceMotion ? nil : Theme.Animation.spring) {
                 step = 1
             }
         case 2 where healthManager.authorizationStatus != .authorized
@@ -467,10 +460,6 @@ struct OnboardingView: View {
             }
         }
     }
-
-    private func startWelcomeAnimation() {
-        welcomeVisible = true
-    }
 }
 
 #Preview {
@@ -481,29 +470,4 @@ struct OnboardingView: View {
         hasSeenOnboarding: .constant(false)
     )
     .environmentObject(HealthKitManager())
-}
-
-/// Setup progress as plates on a bar: one plate per step, loaded as you go.
-private struct OnboardingStepPlates: View {
-    let current: Int
-    let total: Int
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        HStack(spacing: 3) {
-            ForEach(0..<total, id: \.self) { index in
-                let shape = RoundedRectangle(cornerRadius: 2, style: .continuous)
-                Group {
-                    if index <= current {
-                        shape.fill(Theme.Colors.ink)
-                    } else {
-                        shape.strokeBorder(Theme.Colors.decorativeSubtle, style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
-                    }
-                }
-                .frame(width: 7, height: 22)
-            }
-        }
-        .animation(reduceMotion ? nil : Theme.Animation.quick, value: current)
-        .accessibilityHidden(true)
-    }
 }

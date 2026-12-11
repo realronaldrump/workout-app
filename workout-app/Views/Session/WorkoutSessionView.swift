@@ -24,7 +24,9 @@ struct WorkoutSessionView: View {
     @State private var previousIdleTimerDisabled = false
 
     @State private var showingExercisePicker = false
+    @State private var keyboardVisible = false
     @State private var requestedExerciseID: UUID?
+    @State private var selectedHistory: ExerciseSelection?
     @State private var showingSuggestions = false
     @State private var finishedWorkout: LoggedWorkout?
     @State private var showingFinishSheet = false
@@ -69,50 +71,41 @@ struct WorkoutSessionView: View {
                 if let session = sessionManager.activeSession {
                     ScrollViewReader { proxy in
                         ScrollView(showsIndicators: false) {
-                            LazyVStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                            LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
                                 headerCard(session)
                                 if session.exercises.count > 1 { exerciseNavigator(session) }
 
-                                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                                    if !session.exercises.isEmpty {
-                                        SectionHeading(
-                                            title: "Exercises",
-                                            subtitle: exercisesSubtitle(session)
-                                        )
-                                    }
-
-                                    if session.exercises.isEmpty {
-                                        EmptyStateCard(
-                                            title: "Load the first exercise",
-                                            message: "Add an exercise and its sets come in from last time, ready to check off."
-                                        )
-                                    } else {
-                                        LazyVStack(spacing: Theme.Spacing.lg) {
-                                            ForEach(session.exercises) { exercise in
-                                                SessionExerciseCard(
-                                                    exercise: exercise,
-                                                    context: exerciseCardContexts[exercise.name],
-                                                    weightUnit: weightUnit,
-                                                    weightIncrement: resolvedWeightIncrement,
-                                                    dataManager: dataManager,
-                                                    annotationsManager: annotationsManager,
-                                                    gymProfilesManager: gymProfilesManager,
-                                                    sessionManager: sessionManager
-                                                )
-                                                .id(exercise.id)
-                                                .transition(.asymmetric(
-                                                    insertion: .move(edge: .bottom).combined(with: .opacity),
-                                                    removal: .opacity.combined(with: .scale(scale: 0.96))
-                                                ))
+                                if !session.exercises.isEmpty {
+                                    LazyVStack(spacing: Theme.Spacing.lg) {
+                                        ForEach(session.exercises) { exercise in
+                                            SessionExerciseCard(
+                                                exercise: exercise,
+                                                context: exerciseCardContexts[exercise.name],
+                                                weightUnit: weightUnit,
+                                                weightIncrement: resolvedWeightIncrement,
+                                                sessionManager: sessionManager
+                                            ) {
+                                                endEditing()
+                                                selectedHistory = ExerciseSelection(id: exercise.name)
                                             }
+                                            .id(exercise.id)
+                                            .transition(.asymmetric(
+                                                insertion: .move(edge: .bottom).combined(with: .opacity),
+                                                removal: .opacity.combined(with: .scale(scale: 0.96))
+                                            ))
                                         }
-                                        .animation(Theme.Animation.spring, value: session.exercises.map(\.id))
                                     }
+                                    .animation(reduceMotion ? nil : Theme.Animation.spring, value: session.exercises.map(\.id))
                                 }
 
-                                // Add sits after the list so the next exercise is added where the
-                                // lifter already is, instead of scrolling back to the top.
-                                addExerciseButton
+                                addExerciseButton(isFirst: session.exercises.isEmpty)
+
+                                if session.exercises.isEmpty {
+                                    Text("Choose exercises in any order. Your first set starts with values from last time.")
+                                        .font(Theme.Typography.callout)
+                                        .foregroundStyle(Theme.Colors.textSecondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
 
                                 if !cachedMuscleSuggestions.isEmpty {
                                     DisclosureGroup("Ideas for the next exercise", isExpanded: $showingSuggestions) {
@@ -120,7 +113,9 @@ struct WorkoutSessionView: View {
                                             .padding(.top, Theme.Spacing.md)
                                     }
                                     .font(Theme.Typography.headline)
-                                    .tint(Theme.Colors.textPrimary)
+                                    .tint(Theme.Colors.accent)
+                                    .padding(Theme.Spacing.md)
+                                    .softCard()
                                 }
                             }
                             .padding(.horizontal, Theme.Layout.screenGutter)
@@ -152,7 +147,7 @@ struct WorkoutSessionView: View {
                 sessionTopBar
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if sessionManager.activeSession != nil {
+                if let session = sessionManager.activeSession, !keyboardVisible {
                     VStack(spacing: 0) {
                         // The rest timer rides above the finish bar so it stays visible no
                         // matter how far down the exercise list the lifter has scrolled.
@@ -174,9 +169,28 @@ struct WorkoutSessionView: View {
                         .contentColumn(maxWidth: 640, alignment: .center)
                         .padding(.horizontal, Theme.Layout.screenGutter)
 
-                        finishBar
+                        if !session.exercises.isEmpty {
+                            finishBar
+                        }
                     }
                 }
+            }
+            // Leave room to see the set being edited, including validation text.
+            // The keyboard has its own log and dismiss controls.
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                keyboardVisible = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                keyboardVisible = false
+            }
+            .navigationDestination(item: $selectedHistory) { selection in
+                ExerciseDetailView(
+                    exerciseName: selection.id,
+                    dataManager: dataManager,
+                    annotationsManager: annotationsManager,
+                    gymProfilesManager: gymProfilesManager
+                )
+                .toolbar(.visible, for: .navigationBar)
             }
             .sheet(isPresented: $showingExercisePicker) {
                 ExercisePickerView(
@@ -198,16 +212,18 @@ struct WorkoutSessionView: View {
                     savedWorkout: finishedWorkout,
                     gymName: gymProfilesManager.gymName(for: finishedWorkout?.gymProfileId),
                     weekPlates: finishWeekPlates,
-                    weeklyGoal: min(max(sessionsPerWeekGoal, 1), 14)
+                    weeklyGoal: min(max(sessionsPerWeekGoal, 1), 14),
+                    exercises: sessionManager.activeSession?.exercises ?? []
                 )
                 .presentationDetents([.medium, .large], selection: $finishSheetDetent)
                 .presentationDragIndicator(.visible)
                 .interactiveDismissDisabled(isFinishingSession || finishDidSave)
                 .onChange(of: finishDidSave) { _, saved in
-                    // The saved moment needs the whole sheet: the bar, the numbers, Done.
                     if saved { finishSheetDetent = .large }
                 }
-                .onAppear { finishSheetDetent = .medium }
+                .onAppear {
+                    finishSheetDetent = dynamicTypeSize.isAccessibilitySize || cachedSummary.exerciseCount > 1 ? .large : .medium
+                }
             }
             .alert("Discard session?", isPresented: $showingDiscardAlert) {
                 Button("Keep", role: .cancel) {}
@@ -336,7 +352,7 @@ private extension WorkoutSessionView {
                     .font(Theme.Typography.bodyStrong)
                     .foregroundStyle(Theme.Colors.textPrimary)
                     .frame(width: 44, height: 44)
-                    .overlay(Circle().strokeBorder(Theme.Colors.rule, lineWidth: 1.5))
+                    .background(Theme.Colors.panel, in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Minimize session")
@@ -377,7 +393,7 @@ private extension WorkoutSessionView {
                     .font(Theme.Typography.bodyBold)
                     .foregroundStyle(Theme.Colors.textPrimary)
                     .frame(width: 44, height: 44)
-                    .overlay(Circle().strokeBorder(Theme.Colors.rule, lineWidth: 1.5))
+                    .background(Theme.Colors.panel, in: Circle())
             }
             .accessibilityLabel("Workout actions")
             .disabled(sessionManager.activeSession == nil || isFinishingSession)
@@ -387,7 +403,7 @@ private extension WorkoutSessionView {
         .padding(.horizontal, Theme.Layout.screenGutter)
         .padding(.top, Theme.Spacing.xs)
         .padding(.bottom, Theme.Spacing.sm)
-        .background(Theme.Colors.ground)
+        .background(.bar)
     }
 
     private var finishBar: some View {
@@ -395,32 +411,44 @@ private extension WorkoutSessionView {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
             : AnyLayout(HStackLayout(spacing: Theme.Spacing.md))
         return layout {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(SharedFormatters.count(cachedSummary.completedSetCount, "set") + " logged")
-                    .font(Theme.Typography.headline)
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                if let next = nextExercise {
-                    Button {
-                        endEditing()
-                        requestedExerciseID = next.id
-                        Haptics.selection()
-                    } label: {
-                        Text("Next up: \(next.name)")
-                            .font(Theme.Typography.subheadline)
-                            .underline(color: Theme.Colors.rule)
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                            .foregroundStyle(Theme.Colors.textSecondary)
-                            .frame(minHeight: Theme.Layout.minimumTapTarget, alignment: .leading)
+            if let next = nextExercise, let set = next.sets.first(where: { !$0.isCompleted }) {
+                Button {
+                    endEditing()
+                    requestedExerciseID = next.id
+                    Haptics.selection()
+                } label: {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Next · Set \(set.order)")
+                                .font(Theme.Typography.captionStrong)
+                                .foregroundStyle(Theme.Colors.textSecondary)
+                            Text(next.name)
+                                .font(Theme.Typography.headline)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                                .multilineTextAlignment(.leading)
+                                .foregroundStyle(Theme.Colors.accent)
+                        }
+                        Image(systemName: "arrow.up.right")
+                            .font(Theme.Iconography.mediumStrong)
+                            .foregroundStyle(Theme.Colors.accent)
+                            .accessibilityHidden(true)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Jumps to the next unchecked set's exercise")
-                } else {
-                    Text(cachedSummary.completedSetCount > 0 ? "Every set is checked off" : "Check off a set to log it")
-                        .font(Theme.Typography.subheadline)
-                        .foregroundStyle(Theme.Colors.textSecondary)
+                    .frame(maxWidth: .infinity, minHeight: Theme.Layout.minimumTapTarget, alignment: .leading)
+                    .contentShape(.rect)
                 }
+                .buttonStyle(AppInteractionButtonStyle())
+                .accessibilityHint("Jumps to the next unchecked set's exercise")
+            } else {
+                Label(
+                    cachedCanFinishSession
+                        ? SharedFormatters.count(cachedSummary.completedSetCount, "set") + " logged"
+                        : "Add a set",
+                    systemImage: cachedCanFinishSession ? "checkmark.circle.fill" : "plus.circle"
+                )
+                .font(Theme.Typography.headline)
+                .foregroundStyle(cachedCanFinishSession ? Theme.Colors.success : Theme.Colors.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
 
             Button {
                 presentFinishFlow()
@@ -440,7 +468,7 @@ private extension WorkoutSessionView {
         .contentColumn(maxWidth: 640, alignment: .center)
         .padding(.horizontal, Theme.Layout.screenGutter)
         .padding(.vertical, Theme.Spacing.sm)
-        .background(Theme.Colors.ground)
+        .background(.bar)
         .overlay(alignment: .top) {
             Rectangle().fill(Theme.Colors.rule).frame(height: 1)
         }
@@ -474,18 +502,25 @@ private extension WorkoutSessionView {
                         Haptics.selection()
                     } label: {
                         HStack(spacing: 6) {
-                            Text(done ? "✓" : "\(index + 1)")
-                                .font(Theme.Typography.captionBold)
-                                .foregroundStyle(done ? Theme.Colors.success : Theme.Colors.textSecondary)
+                            if done {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(Theme.Colors.success)
+                            } else {
+                                Text("\(index + 1)")
+                                    .font(Theme.Typography.captionBold)
+                                    .foregroundStyle(Theme.Colors.accent)
+                            }
                             Text(exercise.name)
                                 .font(Theme.Typography.subheadlineStrong)
                                 .foregroundStyle(Theme.Colors.textPrimary)
                                 .lineLimit(1)
                         }
                         .padding(.horizontal, Theme.Spacing.md)
-                        .frame(minHeight: 40)
-                        .overlay(Capsule().strokeBorder(done ? Theme.Colors.success : Theme.Colors.rule, lineWidth: 1.5))
                         .frame(minHeight: Theme.Layout.minimumTapTarget)
+                        .background(
+                            done ? Theme.Colors.successTint : Theme.Colors.panel,
+                            in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium)
+                        )
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Jump to \(exercise.name)\(done ? ", all sets complete" : "")")
@@ -508,30 +543,25 @@ private extension WorkoutSessionView {
         return (inc > 0 && isAllowed) ? inc : 2.5
     }
 
-    private var addExerciseButton: some View {
-        Button {
+    @ViewBuilder
+    private func addExerciseButton(isFirst: Bool) -> some View {
+        let add = {
             showingExercisePicker = true
             Haptics.selection()
-        } label: {
-            HStack(spacing: Theme.Spacing.sm) {
-                Image(systemName: "plus")
-                    .font(Theme.Typography.headline)
-                    .accessibilityHidden(true)
-                Text("Add exercise")
-                    .font(Theme.Typography.title4Bold)
+        }
+        Group {
+            if isFirst {
+                AppPrimaryButton(title: "Add exercises", systemImage: "plus", action: add)
+            } else {
+                Button(action: add) {
+                    Label("Add exercise", systemImage: "plus")
+                        .font(Theme.Typography.headline)
+                        .frame(maxWidth: .infinity, minHeight: Theme.Layout.primaryControlHeight)
+                }
+                .buttonStyle(BrandSecondaryButtonStyle())
             }
-            .frame(maxWidth: .infinity, minHeight: Theme.Layout.primaryControlHeight)
         }
-        .buttonStyle(BrandSecondaryButtonStyle())
         .accessibilityIdentifier("session-add-exercise")
-    }
-
-    private func exercisesSubtitle(_ session: ActiveWorkoutSession) -> String {
-        let totalSets = session.exercises.reduce(0) { $0 + $1.sets.count }
-        let doneSets = session.exercises.reduce(0) { total, exercise in
-            total + exercise.sets.filter(\.isCompleted).count
-        }
-        return "\(doneSets) of \(SharedFormatters.count(totalSets, "set")) done"
     }
 
     // MARK: - Auto-Prefill Helper
@@ -553,81 +583,113 @@ private extension WorkoutSessionView {
         let doneSets = session.exercises.reduce(0) { total, exercise in
             total + exercise.sets.filter(\.isCompleted).count
         }
-        let fraction = totalSets > 0 ? Double(doneSets) / Double(totalSets) : 0
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
+            : AnyLayout(HStackLayout(spacing: Theme.Spacing.md))
 
-        return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            VStack(alignment: .leading, spacing: 2) {
-                Button {
-                    renameText = session.name
-                    showingRenameAlert = true
-                    Haptics.selection()
-                } label: {
+        return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Button {
+                renameText = session.name
+                showingRenameAlert = true
+                Haptics.selection()
+            } label: {
+                HStack(spacing: Theme.Spacing.sm) {
                     Text(session.name)
-                        .font(Theme.Typography.displayHero)
+                        .font(Theme.Typography.sectionHeader)
                         .foregroundStyle(Theme.Colors.textPrimary)
-                        .lineLimit(2)
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                         .multilineTextAlignment(.leading)
-                        .minimumScaleFactor(0.7)
-                        .frame(minHeight: Theme.Layout.minimumTapTarget, alignment: .leading)
-                        .contentShape(.rect)
+                        .minimumScaleFactor(0.8)
+                    Image(systemName: "pencil")
+                        .font(Theme.Iconography.mediumStrong)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .accessibilityHidden(true)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Workout name, \(session.name)")
-                .accessibilityHint("Renames this workout")
+                .frame(minHeight: Theme.Layout.minimumTapTarget, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .buttonStyle(AppInteractionButtonStyle())
+            .accessibilityLabel("Workout name, \(session.name)")
+            .accessibilityHint("Renames this workout")
 
+            layout {
                 Button {
                     showingGymPicker = true
                     Haptics.selection()
                 } label: {
                     HStack(spacing: Theme.Spacing.xs) {
+                        Image(systemName: "mappin.and.ellipse")
                         Text(session.gymProfileId == nil ? "Choose a gym" : gymLabel(for: session.gymProfileId))
-                            .lineLimit(1)
+                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                            .multilineTextAlignment(.leading)
                         Image(systemName: "chevron.down")
-                            .font(Theme.Typography.microLabel)
-                            .accessibilityHidden(true)
+                            .font(Theme.Iconography.small)
                     }
-                    .font(Theme.Typography.callout)
-                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .font(Theme.Typography.calloutStrong)
+                    .foregroundStyle(Theme.Colors.accent)
                     .frame(minHeight: Theme.Layout.minimumTapTarget)
                     .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AppInteractionButtonStyle())
                 .accessibilityLabel("Gym, \(gymLabel(for: session.gymProfileId))")
                 .accessibilityHint("Changes the gym for this workout")
+
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                Button {
+                    showingRestSettings = true
+                    Haptics.selection()
+                } label: {
+                    Label("Rest", systemImage: "timer")
+                        .font(Theme.Typography.calloutStrong)
+                        .foregroundStyle(Theme.Colors.accent)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(minHeight: Theme.Layout.minimumTapTarget)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(AppInteractionButtonStyle())
+                .accessibilityLabel("Rest timer settings")
             }
 
-            (dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.md))
-                : AnyLayout(StatColumns())) {
-                sessionStat(
-                    title: totalSets > 0 ? "of \(SharedFormatters.count(totalSets, "set"))" : "sets",
-                    value: "\(doneSets)",
-                    numeric: Double(doneSets)
-                )
-                sessionStat(
-                    title: "lbs lifted",
-                    value: cachedSummary.strengthVolume > 0
-                        ? SharedFormatters.volumeCompact(cachedSummary.strengthVolume)
-                        : "0",
-                    numeric: cachedSummary.strengthVolume
-                )
-                sessionStat(
-                    title: session.exercises.count == 1 ? "exercise" : "exercises",
-                    value: "\(session.exercises.count)",
-                    numeric: Double(session.exercises.count)
-                )
+            if !session.exercises.isEmpty {
+                (dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
+                    : AnyLayout(StatColumns())) {
+                    sessionStat(
+                        title: totalSets > 0 ? "of \(SharedFormatters.count(totalSets, "set"))" : "sets",
+                        value: "\(doneSets)",
+                        numeric: Double(doneSets)
+                    )
+                    if cachedSummary.strengthVolume == 0, cachedSummary.cardioSeconds > 0 {
+                        sessionStat(
+                            title: "cardio time",
+                            value: WorkoutValueFormatter.durationText(seconds: cachedSummary.cardioSeconds),
+                            numeric: cachedSummary.cardioSeconds
+                        )
+                    } else {
+                        sessionStat(
+                            title: "lbs lifted",
+                            value: SharedFormatters.volumeCompact(cachedSummary.strengthVolume),
+                            numeric: cachedSummary.strengthVolume
+                        )
+                    }
+                    sessionStat(
+                        title: session.exercises.count == 1 ? "exercise" : "exercises",
+                        value: "\(session.exercises.count)",
+                        numeric: Double(session.exercises.count)
+                    )
+                }
+                if totalSets > 0 {
+                    SessionProgressBar(sets: session.exercises.flatMap(\.sets))
+                        .accessibilityElement()
+                        .accessibilityLabel("Session progress")
+                        .accessibilityValue("\(doneSets) of \(totalSets) sets complete")
+                }
             }
-
-            if totalSets > 0 {
-                SessionProgressBar(fraction: fraction)
-                    .accessibilityElement()
-                    .accessibilityLabel("Session progress")
-                    .accessibilityValue("\(doneSets) of \(totalSets) sets complete")
-            }
-
             SessionSaveStatusView(sessionManager: sessionManager)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Theme.Spacing.md)
+        .softCard()
     }
 
     private func sessionStat(title: String, value: String, numeric: Double) -> some View {
@@ -816,8 +878,13 @@ private extension WorkoutSessionView {
                         weightIncrement: resolvedWeightIncrement
                     )
 
+                let latest = history.max { $0.date < $1.date }
+                let trackedWeights: [Double] = isCardio ? [] : historySets.map(\.weight).filter {
+                    ExerciseLoad.isTrackedWeight($0, exerciseName: exercise.name)
+                }
                 contexts[exercise.name] = SessionExerciseContext(
-                    history: history,
+                    historicalBestWeight: ExerciseLoad.bestWeight(in: trackedWeights, exerciseName: exercise.name),
+                    lastSessionSets: latest?.sets.sorted { $0.setOrder < $1.setOrder } ?? [],
                     isCardio: isCardio,
                     cardioConfig: cardioConfig,
                     recommendation: recommendation
@@ -936,7 +1003,6 @@ private struct WorkoutFinishSaveError: LocalizedError {
 private struct RestTimerCard: View {
     @ObservedObject var timer: RestTimerState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let onExtendThirtySeconds: () -> Void
     let onShowSettings: () -> Void
     let onCancel: () -> Void
@@ -945,156 +1011,109 @@ private struct RestTimerCard: View {
         timer.secondsRemaining <= 10
     }
 
-    /// The bar turns to the red plate for the last ten seconds.
-    private var barTint: Color {
-        isEnding ? Theme.Colors.plateRed : Theme.Colors.onAccent
-    }
-
-    private var progress: Double {
-        guard timer.currentTotal > 0 else { return 0 }
-        return min(1, Double(timer.secondsRemaining) / Double(timer.currentTotal))
-    }
-
     var body: some View {
         ZStack {
             if timer.isActive {
-                Group {
-                    if dynamicTypeSize.isAccessibilitySize {
-                        dock(compact: true, stacked: true)
-                    } else {
-                        ViewThatFits(in: .horizontal) {
-                            dock(compact: false)
-                            dock(compact: true)
-                            dock(compact: true, stacked: true)
-                        }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        countdown
+                        Spacer(minLength: 0)
+                        controls
+                    }
+                    VStack(spacing: Theme.Spacing.xs) {
+                        countdown
+                        controls
                     }
                 }
+                .padding(.leading, Theme.Spacing.md)
+                .padding(.trailing, Theme.Spacing.sm)
+                .padding(.vertical, Theme.Spacing.xs)
+                .softCard(cornerRadius: Theme.CornerRadius.large, elevation: 2)
                 .padding(.bottom, Theme.Spacing.sm)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(reduceMotion ? nil : Theme.Animation.spring, value: timer.isActive)
     }
 
-    /// An inverted ink panel, like an interval clock on the gym wall.
-    private func dock(compact: Bool, stacked: Bool = false) -> some View {
-        let layout = stacked
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
-            : AnyLayout(HStackLayout(spacing: compact ? Theme.Spacing.sm : Theme.Spacing.md))
-        return VStack(spacing: Theme.Spacing.sm) {
-            layout {
-                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
-                    if !compact {
-                        Text(isEnding ? "Almost up" : "Rest")
-                            .font(Theme.Typography.subheadlineStrong)
-                            .foregroundStyle(Theme.Colors.onAccent.opacity(0.7))
-                    }
-                    Text(restTimerFormatted(timer.secondsRemaining))
-                        .font(Theme.Typography.timer)
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.Colors.onAccent)
-                        .contentTransition(.numericText(countsDown: true))
-                        .animation(reduceMotion ? nil : .snappy, value: timer.secondsRemaining)
-                }
-                .fixedSize()
-
-                if !stacked { Spacer(minLength: 0) }
-
-                HStack(spacing: Theme.Spacing.xs) {
-                    Button(action: onExtendThirtySeconds) {
-                        Text("+30s")
-                            .font(Theme.Typography.subheadlineBold)
-                            .foregroundStyle(Theme.Colors.onAccent)
-                            .padding(.horizontal, Theme.Spacing.md)
-                            .frame(minHeight: 36)
-                            .overlay(Capsule().strokeBorder(Theme.Colors.onAccent.opacity(0.4), lineWidth: 1.5))
-                            .frame(minHeight: Theme.Layout.minimumTapTarget)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(AppInteractionButtonStyle())
-                    .accessibilityLabel("Add 30 seconds")
-
-                    Button(action: onShowSettings) {
-                        Image(systemName: "gearshape.fill")
-                            .font(Theme.Typography.subheadlineBold)
-                            .foregroundStyle(Theme.Colors.onAccent.opacity(0.7))
-                            .frame(width: Theme.Layout.minimumTapTarget, height: Theme.Layout.minimumTapTarget)
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(AppInteractionButtonStyle())
-                    .accessibilityLabel("Rest timer settings")
-
-                    Button(action: onCancel) {
-                        Group {
-                            if compact {
-                                Image(systemName: "forward.end.fill")
-                            } else {
-                                Text("Skip")
-                            }
-                        }
-                        .font(Theme.Typography.subheadlineBold)
-                        .foregroundStyle(Theme.Colors.onAccent)
-                        .padding(.horizontal, compact ? 0 : Theme.Spacing.xs)
-                        .frame(minWidth: Theme.Layout.minimumTapTarget, minHeight: Theme.Layout.minimumTapTarget)
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(AppInteractionButtonStyle())
-                    .accessibilityLabel("Skip rest")
-                }
+    private var countdown: some View {
+        let tint = isEnding ? Theme.Colors.warning : Theme.Colors.accent
+        return HStack(spacing: Theme.Spacing.sm) {
+            RestCountdownRing(timer: timer, tint: tint)
+                .frame(width: 32, height: 32)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(isEnding ? "Almost up" : "Rest")
+                    .font(Theme.Typography.captionStrong)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                Text(restTimerFormatted(timer.secondsRemaining))
+                    .font(Theme.Typography.timerSmall)
+                    .monospacedDigit()
+                    .foregroundStyle(tint)
+                    .contentTransition(.numericText(countsDown: true))
+                    .animation(reduceMotion ? nil : Theme.Animation.quick, value: timer.secondsRemaining)
             }
-
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Rectangle().fill(Theme.Colors.onAccent.opacity(0.18))
-                    Rectangle()
-                        .fill(barTint)
-                        .frame(width: proxy.size.width * CGFloat(progress))
-                        .animation(reduceMotion ? nil : .linear(duration: 1), value: timer.secondsRemaining)
-                }
-            }
-            .frame(height: 3)
-            .accessibilityHidden(true)
         }
-        .padding(.leading, Theme.Spacing.lg)
-        .padding(.trailing, Theme.Spacing.sm)
-        .padding(.top, Theme.Spacing.xs)
-        .padding(.bottom, Theme.Spacing.md)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.CornerRadius.large, style: .continuous)
-                .fill(Theme.Colors.ink)
-        )
-        .accessibilityElement(children: .contain)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Rest timer, \(restTimerFormatted(timer.secondsRemaining)) remaining")
+    }
+
+    private var controls: some View {
+        HStack(spacing: Theme.Spacing.xs) {
+            Button(action: onExtendThirtySeconds) {
+                Text("+30s")
+                    .font(Theme.Typography.calloutBold)
+                    .foregroundStyle(Theme.Colors.accent)
+                    .padding(.horizontal, Theme.Spacing.sm)
+                    .frame(minWidth: Theme.Layout.minimumTapTarget, minHeight: Theme.Layout.minimumTapTarget)
+                    .background(Theme.Colors.accentTint, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
+            }
+            .accessibilityLabel("Add 30 seconds")
+
+            Button(action: onShowSettings) {
+                Image(systemName: "gearshape")
+                    .font(Theme.Iconography.title3)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .frame(width: Theme.Layout.minimumTapTarget, height: Theme.Layout.minimumTapTarget)
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel("Rest timer settings")
+
+            Button(action: onCancel) {
+                Image(systemName: "forward.end.fill")
+                    .font(Theme.Iconography.title3)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .frame(width: Theme.Layout.minimumTapTarget, height: Theme.Layout.minimumTapTarget)
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel("Skip rest")
+        }
+        .buttonStyle(AppInteractionButtonStyle())
     }
 }
 
-/// Thin gradient bar that fills as sets are completed; turns green when all are done.
+/// Match each mark to a real set. A skipped set leaves its slot empty even
+/// when a later exercise has already been completed.
 private struct SessionProgressBar: View {
-    let fraction: Double
+    let sets: [ActiveSet]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var clamped: Double {
-        min(max(fraction.isFinite ? fraction : 0, 0), 1)
-    }
-
     var body: some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Rectangle()
-                    .fill(Theme.Colors.panelStrong)
-                Rectangle()
-                    .fill(clamped >= 1 ? Theme.Colors.success : Theme.Colors.ink)
-                    .frame(width: clamped > 0 ? max(proxy.size.width * CGFloat(clamped), 4) : 0)
+        HStack(spacing: sets.count > 120 ? 0 : (sets.count > 40 ? 1 : 3)) {
+            ForEach(sets) { set in
+                Capsule()
+                    .fill(set.isCompleted ? Theme.Colors.success : Theme.Colors.panelStrong)
+                    .frame(maxWidth: .infinity)
+                    .animation(reduceMotion ? nil : Theme.Animation.quick, value: set.isCompleted)
             }
         }
-        .frame(height: 4)
-        .animation(reduceMotion ? nil : Theme.Animation.spring, value: clamped)
+        .frame(height: 6)
+        .padding(.vertical, Theme.Spacing.xs)
     }
 }
 
 private struct RestTimerSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject var timer: RestTimerState
     let onSelectDuration: (Int) -> Void
     let onAutomaticStartChanged: (Bool) -> Void
@@ -1131,7 +1150,7 @@ private struct RestTimerSettingsSheet: View {
                 .tint(Theme.Colors.success)
 
                 LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: 96), spacing: Theme.Spacing.sm)],
+                    columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 140 : 88), spacing: Theme.Spacing.sm)],
                     spacing: Theme.Spacing.sm
                 ) {
                     ForEach(presets, id: \.self) { seconds in
@@ -1145,27 +1164,44 @@ private struct RestTimerSettingsSheet: View {
                                 .foregroundStyle(isSelected ? Theme.Colors.onAccent : Theme.Colors.textPrimary)
                                 .frame(maxWidth: .infinity, minHeight: 52)
                                 .background(
-                                    Capsule(style: .continuous)
-                                        .fill(isSelected ? Theme.Colors.accent : Color.clear)
+                                    RoundedRectangle(cornerRadius: Theme.CornerRadius.medium)
+                                        .fill(isSelected ? Theme.Colors.accent : Theme.Colors.panel)
                                 )
                                 .overlay(
-                                    Capsule(style: .continuous)
-                                        .strokeBorder(isSelected ? Theme.Colors.accent : Theme.Colors.rule, lineWidth: 1.5)
+                                    RoundedRectangle(cornerRadius: Theme.CornerRadius.medium)
+                                        .strokeBorder(isSelected ? Theme.Colors.accent : Theme.Colors.rule, lineWidth: 1)
                                 )
-                                .contentShape(Capsule())
+                                .overlay(alignment: .topTrailing) {
+                                    if isSelected {
+                                        Image(systemName: "checkmark")
+                                            .font(Theme.Iconography.micro)
+                                            .foregroundStyle(Theme.Colors.onAccent)
+                                            .padding(6)
+                                            .accessibilityHidden(true)
+                                    }
+                                }
+                                .contentShape(.rect)
                         }
                         .buttonStyle(AppInteractionButtonStyle())
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }
-                AppPrimaryButton(title: "Start rest now") {
-                    onStartRest()
-                    dismiss()
-                }
             }
-            .padding(Theme.Spacing.xl)
+            .padding(.horizontal, Theme.Layout.screenGutter)
+            .padding(.vertical, Theme.Spacing.lg)
+            .contentColumn(maxWidth: 640)
         }
-        .background(Theme.Colors.ground)
+        .safeAreaInset(edge: .bottom) {
+            AppPrimaryButton(title: timer.isActive ? "Restart rest timer" : "Start rest now", systemImage: "timer") {
+                onStartRest()
+                dismiss()
+            }
+            .contentColumn(maxWidth: 640, alignment: .center)
+            .padding(.horizontal, Theme.Layout.screenGutter)
+            .padding(.vertical, Theme.Spacing.sm)
+            .background(.bar)
+        }
+        .background(AdaptiveBackground())
     }
 }
 

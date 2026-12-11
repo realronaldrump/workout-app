@@ -27,6 +27,7 @@ struct BodyView: View {
     @State private var weightSelection: BodyTrendDay?
     @State private var fatSelection: BodyTrendDay?
     @State private var showingGoal = false
+    @State private var showingOverviewGoal = false
     @State private var showingMethod = false
     @State private var showingLog = false
     @State private var weighInRequest: BodyWeighInRequest?
@@ -52,10 +53,18 @@ struct BodyView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                overviewCard(now: now, rate: rate)
                 if let latest = weight.readings.last {
-                    latestWeighIn(latest, now: now)
+                    overviewCard(latest: latest, now: now, rate: rate)
                     overviewActions
+                    if let status = goalStatus(rate: weight.rate(asOf: now), now: now) {
+                        BodyGoalSection(
+                            status: status,
+                            reachedDate: goalReachedDate > 0 ? Date(timeIntervalSince1970: goalReachedDate) : nil,
+                            onEdit: { showingOverviewGoal = true }
+                        )
+                    }
+                } else {
+                    firstWeighIn
                 }
 
                 if let message = store.logErrorMessage ?? authorizationError {
@@ -90,6 +99,7 @@ struct BodyView: View {
         .sheet(isPresented: $showingLog) {
             BodyReadingsLog()
         }
+        .sheet(isPresented: $showingOverviewGoal) { goalSheet }
         .task { refreshIfNeeded() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { refreshIfNeeded(maxAge: 60) }
@@ -104,52 +114,83 @@ struct BodyView: View {
         }
     }
 
-    private func overviewCard(now: Date, rate: BodyRate?) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+    private func overviewCard(latest: BodyRawSample, now: Date, rate: BodyRate?) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            latestWeighIn(latest, now: now)
+
+            Divider()
+
             HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-                overviewHeadline(now: now, rate: rate)
-                Spacer(minLength: 0)
-                if let rate, !dynamicTypeSize.isAccessibilitySize {
+                if let rate {
                     Image(systemName: BodyFormat.directionSymbol(for: rate))
-                        .font(.system(size: 19, weight: .semibold))
+                        .font(Theme.Iconography.title3Strong)
                         .foregroundStyle(BodyFormat.weightTint)
-                        .frame(width: 44, height: 44)
-                        .background(BodyFormat.weightTint.opacity(0.14), in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
                         .accessibilityHidden(true)
                 }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(overviewTitle(rate: rate))
+                        .font(Theme.Typography.title4Bold)
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                    if let rate, let last = weight.latest {
+                        Text(BodyFormat.trendPeriod(days: rate.windowDays, through: last.day, now: now, calendar: weight.calendar))
+                            .font(Theme.Typography.subheadline)
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                    } else {
+                        Text("Log more weigh-ins to see how your weight is changing.")
+                            .font(Theme.Typography.subheadline)
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("body-latest-measurement")
+
             overviewChart(rate: rate)
         }
         .padding(Theme.Spacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            let shape = RoundedRectangle(cornerRadius: Theme.CornerRadius.xlarge)
-            ZStack {
-                shape.fill(Theme.Colors.panel)
-                shape.fill(.linearGradient(
-                    colors: [BodyFormat.weightTint.opacity(0.17), BodyFormat.weightTint.opacity(0.02)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
+            RoundedRectangle(cornerRadius: Theme.CornerRadius.xlarge, style: .continuous)
+                .fill(RadialGradient(
+                    colors: [BodyFormat.weightTint.opacity(0.14), .clear],
+                    center: .topTrailing, startRadius: 0, endRadius: 240
                 ))
-                shape.strokeBorder(BodyFormat.weightTint.opacity(0.25), lineWidth: 1)
-            }
         }
+        .softCard()
     }
 
-    private func overviewHeadline(now: Date, rate: BodyRate?) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Text(overviewTitle(rate: rate))
-                .font(Theme.Typography.displayHeroCompact)
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            if let rate, let last = weight.latest {
-                Text(BodyFormat.trendPeriod(days: rate.windowDays, through: last.day, now: now, calendar: weight.calendar))
-                    .font(Theme.Typography.callout)
-                    .foregroundStyle(Theme.Colors.textSecondary)
+    @ViewBuilder
+    private var firstWeighIn: some View {
+        if store.isLoading {
+            ProgressView("Loading weigh-ins…")
+                .frame(maxWidth: .infinity, minHeight: 180)
+        } else {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                Image(systemName: "scalemass.fill")
+                    .font(Theme.Iconography.feature)
+                    .foregroundStyle(BodyFormat.weightTint)
+                    .accessibilityHidden(true)
+                Text(overviewTitle(rate: nil))
+                    .font(Theme.Typography.sectionHeader)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                if store.errorMessage != nil {
+                    AppPillButton(title: "Try again", systemImage: "arrow.clockwise") {
+                        Task { await store.reload(from: healthManager) }
+                    }
+                } else {
+                    Text("Record your weight here or sync Apple Health to follow your trend.")
+                        .font(Theme.Typography.body)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
+                AppPrimaryButton(title: "Log weight", systemImage: "plus") {
+                    weighInRequest = .new
+                }
             }
+            .padding(Theme.Spacing.lg)
+            .softCard()
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("body-latest-measurement")
     }
 
     private func overviewTitle(rate: BodyRate?) -> String {
@@ -170,32 +211,35 @@ struct BodyView: View {
         Button {
             weighInRequest = .edit(reading)
         } label: {
-            HStack(spacing: Theme.Spacing.md) {
-                Image(systemName: "scalemass")
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(BodyFormat.weightTint)
-                    .frame(width: 38, height: 40)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Last weigh-in")
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                    Text(BodyFormat.weight(reading.value))
-                        .font(Theme.Typography.title3)
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                HStack(spacing: Theme.Spacing.sm) {
+                    Label("Last weigh-in", systemImage: "scalemass.fill")
+                        .font(Theme.Typography.headline)
+                        .foregroundStyle(BodyFormat.weightTint)
+                    Spacer(minLength: 0)
+                    Image(systemName: "pencil")
+                        .font(Theme.Iconography.mediumStrong)
+                        .foregroundStyle(Theme.Colors.accent)
+                        .frame(width: 32, height: 32)
+                        .background(Theme.Colors.accent.opacity(0.10), in: Circle())
+                        .accessibilityHidden(true)
+                }
+                HStack(alignment: .lastTextBaseline, spacing: 6) {
+                    Text(BodyFormat.number(reading.value))
+                        .font(Theme.Typography.bodyHero)
                         .foregroundStyle(Theme.Colors.textPrimary)
-                    Text(BodyFormat.whenWeighed(reading.timestamp, now: now, calendar: weight.calendar))
-                        .font(Theme.Typography.caption)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                        .contentTransition(.numericText(value: reading.value))
+                    Text("lb")
+                        .font(Theme.Typography.title3)
                         .foregroundStyle(Theme.Colors.textSecondary)
                 }
-                Spacer(minLength: Theme.Spacing.sm)
-                Image(systemName: "pencil")
-                    .font(Theme.Typography.subheadlineStrong)
+                Text(BodyFormat.whenWeighed(reading.timestamp, now: now, calendar: weight.calendar))
+                    .font(Theme.Typography.subheadline)
                     .foregroundStyle(Theme.Colors.textSecondary)
-                    .accessibilityHidden(true)
             }
-            .padding(Theme.Spacing.md)
             .frame(minHeight: Theme.Layout.minimumTapTarget)
-            .softCard(cornerRadius: Theme.CornerRadius.large)
             .contentShape(.rect)
         }
         .buttonStyle(PressableCardButtonStyle())
@@ -227,25 +271,14 @@ struct BodyView: View {
     }
 
     private func overviewActionLabel(_ title: String, systemImage: String, primary: Bool) -> some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            Image(systemName: systemImage)
-                .foregroundStyle(primary ? BodyFormat.weightTint : Theme.Colors.textSecondary)
-            Text(title)
-                .foregroundStyle(Theme.Colors.textPrimary)
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right")
-                .font(Theme.Typography.caption2)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .accessibilityHidden(true)
-        }
-        .font(Theme.Typography.subheadlineStrong)
-        .padding(.horizontal, Theme.Spacing.md)
-        .frame(maxWidth: .infinity, minHeight: 52)
-        .background(
-            primary ? BodyFormat.weightTint.opacity(0.13) : Theme.Colors.panel,
-            in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium)
-        )
-        .contentShape(.rect)
+        Label(title, systemImage: systemImage)
+            .font(Theme.Typography.headline)
+            .foregroundStyle(primary ? Theme.Colors.onAccent : Theme.Colors.accent)
+            .padding(.horizontal, Theme.Spacing.sm)
+            .padding(.vertical, Theme.Spacing.sm)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(primary ? Theme.Colors.accent : Theme.Colors.panel, in: Capsule())
+            .contentShape(.rect)
     }
 
     @ViewBuilder
@@ -298,14 +331,7 @@ struct BodyView: View {
                 }
             }
         }
-        .sheet(isPresented: $showingGoal) {
-            BodyGoalSheet(
-                trend: weight.latest?.trend,
-                currentGoal: goalWeight > 0 ? goalWeight : nil,
-                onSave: saveGoal,
-                onRemove: removeGoal
-            )
-        }
+        .sheet(isPresented: $showingGoal) { goalSheet }
         .sheet(isPresented: $showingMethod) {
             BodyMethodSheet(ignoredReadingCount: weight.ignoredReadingCount + bodyFat.ignoredReadingCount)
         }
@@ -465,7 +491,10 @@ struct BodyView: View {
     }
 
     private func legend(showsReadings: Bool) -> some View {
-        HStack(spacing: Theme.Spacing.md) {
+        LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 160 : 86), alignment: .leading)],
+            alignment: .leading, spacing: Theme.Spacing.sm
+        ) {
             if showsReadings {
                 legendKey("Scale") {
                     Circle().fill(Theme.Colors.textSecondary.opacity(0.55)).frame(width: 6, height: 6)
@@ -497,7 +526,7 @@ struct BodyView: View {
             Text(title)
                 .font(Theme.Typography.caption)
                 .foregroundStyle(Theme.Colors.textSecondary)
-                .lineLimit(1)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -555,6 +584,15 @@ struct BodyView: View {
     }
 
     // MARK: Goal
+
+    private var goalSheet: some View {
+        BodyGoalSheet(
+            trend: weight.latest?.trend,
+            currentGoal: goalWeight > 0 ? goalWeight : nil,
+            onSave: saveGoal,
+            onRemove: removeGoal
+        )
+    }
 
     private func goalStatus(rate: BodyRate?, now: Date) -> BodyGoalStatus? {
         guard goalWeight > 0, let latest = weight.latest else { return nil }

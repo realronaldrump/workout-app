@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A shimmering placeholder view for loading states.
+/// A tonal placeholder view for loading states.
 /// Use `.skeleton()` modifier on any view, or use `SkeletonRect` for standalone placeholders.
 struct SkeletonRect: View {
     var width: CGFloat? = nil
@@ -9,7 +9,7 @@ struct SkeletonRect: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(Theme.Colors.panelStrong)
+            .fill(LinearGradient(colors: [Theme.Colors.panelStrong, Theme.Colors.rule.opacity(0.55)], startPoint: .leading, endPoint: .trailing))
             .frame(width: width, height: height)
             .skeleton()
     }

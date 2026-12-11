@@ -9,7 +9,7 @@ struct FinishSessionSummary: Hashable {
     let cardioSeconds: Double
     let cardioCount: Double
     /// Set once the workout is saved so the summary shows a fixed duration instead of a live timer.
-    var endedAt: Date? = nil
+    var endedAt: Date?
 }
 
 struct FinishSessionSheet: View {
@@ -24,18 +24,18 @@ struct FinishSessionSheet: View {
     let onFinish: () -> Void
     let onDismissError: () -> Void
     let onDone: () -> Void
-    var savedWorkout: LoggedWorkout? = nil
-    var gymName: String? = nil
+    var savedWorkout: LoggedWorkout?
+    var gymName: String?
     /// This week's sessions, including the one just saved, for the plate moment.
     var weekPlates: [LoadedPlate] = []
     var weeklyGoal: Int = 4
+    var exercises: [ActiveExercise] = []
 
     @State private var exportURL: URL?
     @State private var showingShareSheet = false
     @State private var exportError: String?
 
     @AccessibilityFocusState private var successTitleFocused: Bool
-    @State private var confettiTrigger = 0
 
     var body: some View {
         ZStack {
@@ -47,16 +47,25 @@ struct FinishSessionSheet: View {
             } else {
                 confirmationContent
             }
-
-            ConfettiBurst(trigger: confettiTrigger, originY: 0.22)
-                .ignoresSafeArea()
         }
         .animation(reduceMotion ? nil : Theme.Animation.spring, value: didSave)
         .onChange(of: didSave) { _, saved in
             if saved {
                 successTitleFocused = true
-                confettiTrigger += 1
             }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            AppPrimaryButton(
+                title: didSave ? "Done" : (isFinishing ? "Saving…" : "Finish and save"),
+                systemImage: didSave ? nil : "checkmark",
+                isEnabled: !isFinishing
+            ) {
+                if didSave { onDone() } else { onFinish() }
+            }
+            .contentColumn(maxWidth: 640, alignment: .center)
+            .padding(.horizontal, Theme.Layout.screenGutter)
+            .padding(.vertical, Theme.Spacing.sm)
+            .background(.bar)
         }
         .sheet(isPresented: $showingShareSheet) {
             if let exportURL { ShareSheet(items: [exportURL]) }
@@ -74,27 +83,34 @@ struct FinishSessionSheet: View {
 
     private var successContent: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    Text("Plate loaded.")
-                        .font(Theme.Typography.displayHero)
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                        .accessibilityLabel("Workout saved")
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                VStack(spacing: Theme.Spacing.sm) {
+                    PlateSculpture(progress: plateProgress)
+                        .frame(width: 168, height: 168)
+                        .accessibilityHidden(true)
+                    Text("Workout saved")
+                        .font(Theme.Typography.displayHeroCompact)
+                        .foregroundStyle(.white)
+                        .accessibilityAddTraits(.isHeader)
                         .accessibilityFocused($successTitleFocused)
-
+                    if let savedWorkout {
+                        Text(savedWorkout.name)
+                            .font(Theme.Typography.headline)
+                            .foregroundStyle(.white)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     Text(weekLine)
-                        .font(Theme.Typography.bodyLarge)
-                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .font(Theme.Typography.callout)
+                        .foregroundStyle(.white.opacity(0.85))
                         .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityValue(weekPlates.map {
+                            "\($0.date.formatted(.dateTime.weekday(.wide))), \($0.category.title)"
+                        }.joined(separator: ". "))
                 }
-
-                if !weekPlates.isEmpty {
-                    BarbellLoadView(
-                        plates: weekPlates,
-                        goal: max(weeklyGoal, 1),
-                        animatesFromIndex: weekPlates.count - 1
-                    )
-                }
+                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
+                .padding(Theme.Spacing.lg)
+                .background(WeeklyGoalBackdrop())
 
                 statGrid
 
@@ -105,17 +121,17 @@ struct FinishSessionSheet: View {
                             Button("Structured data (.json)", systemImage: "curlybraces") { exportWorkout(format: .json) }
                             Button("AI training log (.txt)", systemImage: "text.alignleft") { exportWorkout(format: .llm) }
                         } label: {
-                            TextLinkLabel(title: "Export this workout")
+                            Label("Export this workout", systemImage: "square.and.arrow.up")
+                                .font(Theme.Typography.headline)
+                                .foregroundStyle(Theme.Colors.accent)
+                                .frame(minHeight: Theme.Layout.minimumTapTarget)
                         }
                         AppHelpButton(
                             title: "Workout export",
                             message: "Exports this workout only. To back up all app data, use Settings, then Export, then Backup."
                         )
                     }
-                }
-
-                AppPrimaryButton(title: "Done") {
-                    onDone()
+                    .frame(maxWidth: .infinity)
                 }
             }
             .padding(.horizontal, Theme.Layout.screenGutter)
@@ -124,15 +140,19 @@ struct FinishSessionSheet: View {
         }
     }
 
+    private var plateProgress: Double {
+        min(1, Double(weekPlates.count) / Double(max(weeklyGoal, 1)))
+    }
+
     private var weekLine: String {
         let count = weekPlates.count
         let goal = max(weeklyGoal, 1)
         guard count > 0 else { return "Saved to your history." }
         if count < goal {
-            return "\(count) of \(goal) sessions this week. \(goal - count) to go."
+            return "\(count) of \(goal) workouts this week. \(goal - count) to go."
         }
         if count == goal {
-            return "\(count) of \(goal) sessions. That's the week's goal."
+            return "Weekly goal reached · \(SharedFormatters.count(count, "workout"))"
         }
         return "\(count) sessions this week, \(count - goal) past your goal."
     }
@@ -164,7 +184,7 @@ struct FinishSessionSheet: View {
 
     private var confirmationContent: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                         Text("Finish workout?")
@@ -188,8 +208,6 @@ struct FinishSessionSheet: View {
                     }
                     .disabled(isFinishing)
                 }
-
-                statGrid
 
                 if let errorMessage {
                     HStack(alignment: .top, spacing: Theme.Spacing.sm) {
@@ -223,11 +241,32 @@ struct FinishSessionSheet: View {
                     .accessibilityElement(children: .combine)
                 }
 
-                AppPrimaryButton(
-                    title: isFinishing ? "Saving…" : "Finish and save",
-                    isEnabled: !isFinishing
-                ) {
-                    onFinish()
+                statGrid
+
+                if !exercises.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("In this workout")
+                            .font(Theme.Typography.headline)
+                            .foregroundStyle(Theme.Colors.textPrimary)
+                            .accessibilityAddTraits(.isHeader)
+                            .padding(.bottom, Theme.Spacing.sm)
+                        ForEach(exercises) { exercise in
+                            let logged = exercise.sets.filter(\.isCompleted).count
+                            if logged > 0 {
+                                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
+                                    Text(exercise.name)
+                                        .font(Theme.Typography.calloutStrong)
+                                        .foregroundStyle(Theme.Colors.textPrimary)
+                                    Spacer(minLength: 0)
+                                    Text(SharedFormatters.count(logged, "set"))
+                                        .font(Theme.Typography.subheadline)
+                                        .foregroundStyle(Theme.Colors.textSecondary)
+                                }
+                                .ledgerRow(verticalPadding: Theme.Spacing.sm)
+                                .accessibilityElement(children: .combine)
+                            }
+                        }
+                    }
                 }
             }
             .padding(.horizontal, Theme.Layout.screenGutter)

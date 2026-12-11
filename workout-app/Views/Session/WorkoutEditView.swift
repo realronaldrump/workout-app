@@ -16,6 +16,7 @@ struct WorkoutEditView: View {
     @State private var exercisePendingRemoval: LoggedExercise?
     @State private var errorMessage: String?
     @State private var isSaving = false
+    @FocusState private var nameIsFocused: Bool
 
     var body: some View {
         NavigationStack {
@@ -25,30 +26,41 @@ struct WorkoutEditView: View {
                 if let draft {
                     ScrollView(showsIndicators: false) {
                         LazyVStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                                Text("Workout name")
-                                    .font(Theme.Typography.caption)
-                                    .foregroundColor(Theme.Colors.textTertiary)
+                            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                                Label(draft.startedAt.formatted(date: .abbreviated, time: .shortened), systemImage: "calendar")
+                                    .font(Theme.Typography.subheadlineStrong)
+                                    .foregroundStyle(Theme.Colors.textSecondary)
 
                                 TextField("Workout name", text: bindingForName)
                                     .textInputAutocapitalization(.words)
                                     .disableAutocorrection(true)
-                                    .font(Theme.Typography.body)
-                                    .foregroundColor(Theme.Colors.textPrimary)
+                                    .focused($nameIsFocused)
+                                    .submitLabel(.done)
+                                    .onSubmit { nameIsFocused = false }
+                                    .accessibilityLabel("Workout name")
+                                    .font(Theme.Typography.title3)
+                                    .foregroundStyle(Theme.Colors.textPrimary)
                                     .padding(Theme.Spacing.md)
                                     .frame(minHeight: Theme.Layout.minimumTapTarget)
                                     .background(
                                         RoundedRectangle(cornerRadius: Theme.CornerRadius.large, style: .continuous)
-                                            .fill(Theme.Colors.surface.opacity(0.35))
+                                            .fill(Theme.Colors.panelInset)
                                     )
+                                    .overlay {
+                                        if nameIsFocused {
+                                            RoundedRectangle(cornerRadius: Theme.CornerRadius.large)
+                                                .strokeBorder(Theme.Colors.accent, lineWidth: 2)
+                                        }
+                                    }
                             }
                             .padding(Theme.Spacing.lg)
                             .softCard(elevation: 1)
 
                             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                                Text("Exercises")
-                                    .font(Theme.Typography.sectionHeader)
-                                    .foregroundColor(Theme.Colors.textPrimary)
+                                SectionHeading(
+                                    title: "Exercises",
+                                    subtitle: SharedFormatters.count(draft.exercises.reduce(0) { $0 + $1.sets.count }, "set")
+                                )
 
                                 LazyVStack(spacing: Theme.Spacing.md) {
                                     ForEach(draft.exercises) { exercise in
@@ -71,36 +83,20 @@ struct WorkoutEditView: View {
                                 }
                             }
 
-                            if let errorMessage {
-                                HStack(spacing: Theme.Spacing.sm) {
-                                    Image(systemName: "exclamationmark.triangle.fill")
-                                    Text(errorMessage)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                    Spacer()
-                                }
-                                .font(Theme.Typography.caption)
-                                .foregroundStyle(Theme.Colors.error)
-                                .padding(Theme.Spacing.lg)
-                                .softCard(elevation: 1)
-                            }
-
                             Button(role: .destructive) {
                                 showingDeleteAlert = true
                             } label: {
-                                HStack {
-                                    Spacer()
-                                    Text("Delete workout")
-                                        .font(Theme.Typography.bodyBold)
-                                    Spacer()
-                                }
-                                .padding()
-                                .softCard(elevation: 1)
+                                Label("Delete workout", systemImage: "trash")
+                                    .font(Theme.Typography.bodyBold)
+                                    .frame(maxWidth: .infinity, minHeight: Theme.Layout.minimumTapTarget)
+                                    .contentShape(.rect)
                             }
                             .buttonStyle(.plain)
                             .foregroundStyle(Theme.Colors.error)
                         }
-                        .padding(Theme.Spacing.xl)
-                        .contentColumn()
+                        .padding(.horizontal, Theme.Layout.screenGutter)
+                        .padding(.vertical, Theme.Spacing.md)
+                        .contentColumn(maxWidth: 640)
                     }
                     .scrollDismissesKeyboard(.interactively)
                 } else {
@@ -128,12 +124,20 @@ struct WorkoutEditView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 if draft != nil {
-                    AppPrimaryButton(
-                        title: isSaving ? "Saving…" : "Save changes",
-                        systemImage: "checkmark",
-                        isEnabled: !isSaving && hasUnsavedChanges
-                    ) {
-                        save()
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                        if let errorMessage {
+                            Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                                .font(Theme.Typography.subheadlineStrong)
+                                .foregroundStyle(Theme.Colors.error)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        AppPrimaryButton(
+                            title: isSaving ? "Saving…" : "Save changes",
+                            systemImage: "checkmark",
+                            isEnabled: !isSaving && hasUnsavedChanges
+                        ) {
+                            save()
+                        }
                     }
                     .contentColumn(maxWidth: 640, alignment: .center)
                     .padding(.horizontal, Theme.Spacing.lg)
@@ -171,6 +175,7 @@ struct WorkoutEditView: View {
                 Text("\(exercise.name) and its sets will be removed when you save.")
             }
             .interactiveDismissDisabled(hasUnsavedChanges || isSaving)
+            .onChange(of: draft) { _, _ in errorMessage = nil }
             .onAppear {
                 guard draft == nil else { return }
                 let loaded = logStore.workout(id: workoutId)
@@ -350,10 +355,12 @@ private struct LoggedExerciseEditorCard: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             HStack {
                 Text(exercise.name)
-                    .font(Theme.Typography.headline)
-                    .foregroundColor(Theme.Colors.textPrimary)
+                    .font(Theme.Typography.title3)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
 
-                Spacer()
+                Spacer(minLength: 0)
 
                 Button(role: .destructive) {
                     onRemoveExercise()
@@ -366,18 +373,6 @@ private struct LoggedExerciseEditorCard: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.Colors.error)
                 .accessibilityLabel("Remove \(exercise.name)")
-
-                Button {
-                    onAddSet()
-                    Haptics.selection()
-                } label: {
-                    Label("Add set", systemImage: "plus")
-                        .font(Theme.Typography.captionBold)
-                        .frame(minHeight: Theme.Layout.minimumTapTarget)
-                }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .tint(Theme.Colors.accentSecondary)
             }
 
             LazyVStack(spacing: Theme.Spacing.sm) {
@@ -394,9 +389,22 @@ private struct LoggedExerciseEditorCard: View {
                     )
                 }
             }
+
+            Button {
+                onAddSet()
+                Haptics.selection()
+            } label: {
+                Label("Add set", systemImage: "plus")
+                    .font(Theme.Typography.headline)
+                    .foregroundStyle(Theme.Colors.accent)
+                    .frame(maxWidth: .infinity, minHeight: Theme.Layout.minimumTapTarget)
+                    .background(Theme.Colors.panelInset, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
+                    .contentShape(.rect)
+            }
+            .buttonStyle(AppInteractionButtonStyle())
         }
-        .padding(Theme.Spacing.lg)
-        .softCard(elevation: 1)
+        .padding(Theme.Spacing.md)
+        .softCard()
     }
 }
 
@@ -412,6 +420,7 @@ private struct LoggedSetEditorRow: View {
     @State private var distanceText: String
     @State private var durationText: String
     @FocusState private var focusedField: Field?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private enum Field {
         case weight
@@ -460,26 +469,24 @@ private struct LoggedSetEditorRow: View {
                 .accessibilityLabel("Delete set \(order)")
             }
 
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Theme.Spacing.sm) { metricFields }
-                VStack(spacing: Theme.Spacing.sm) { metricFields }
-            }
+            let layout = dynamicTypeSize >= .xxLarge
+                ? AnyLayout(VStackLayout(spacing: Theme.Spacing.sm))
+                : AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
+            layout { metricFields }
         }
-        .padding(Theme.Spacing.md)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.CornerRadius.large, style: .continuous)
-                .fill(Theme.Colors.surface.opacity(0.20))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.CornerRadius.large, style: .continuous)
-                .strokeBorder(Theme.Colors.border.opacity(0.7), lineWidth: 1)
-        )
+        .padding(.bottom, Theme.Spacing.sm)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Theme.Colors.rule).frame(height: 1)
+        }
         .toolbar {
             // Only the row being edited contributes keyboard items, so the keyboard shows a
             // single "Done" button instead of one per set row.
             if focusedField != nil {
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
+                    if let nextField {
+                        Button("Next") { focusedField = nextField }
+                    }
                     Button("Done") { focusedField = nil }
                         .font(Theme.Typography.captionBold)
                         .foregroundStyle(Theme.Colors.accent)
@@ -487,6 +494,20 @@ private struct LoggedSetEditorRow: View {
                 }
             }
         }
+    }
+
+    private var nextField: Field? {
+        if let cardioConfig {
+            let fields: [Field] = [cardioConfig.primary, cardioConfig.secondary].map {
+                switch $0 {
+                case .distance: return .distance
+                case .duration: return .duration
+                case .count: return .reps
+                }
+            }
+            return focusedField == fields.first ? fields.last : nil
+        }
+        return focusedField == .weight ? .reps : nil
     }
 
     @ViewBuilder
@@ -515,7 +536,15 @@ private struct LoggedSetEditorRow: View {
                 .foregroundStyle(Theme.Colors.textPrimary)
                 .padding(.horizontal, Theme.Spacing.md)
                 .frame(maxWidth: .infinity, minHeight: Theme.Layout.minimumTapTarget)
-                .background(Theme.Colors.surface.opacity(0.4), in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous))
+                .monospacedDigit()
+                .background(Theme.Colors.panelInset, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
+                .overlay {
+                    if focusedField == focus {
+                        RoundedRectangle(cornerRadius: Theme.CornerRadius.medium)
+                            .strokeBorder(Theme.Colors.accent, lineWidth: 2)
+                    }
+                }
+                .accessibilityLabel("Set \(order), \(title)")
         }
         .frame(maxWidth: .infinity)
         .fixedSize(horizontal: false, vertical: true)

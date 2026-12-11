@@ -89,8 +89,9 @@ struct ExportWorkoutsView: View {
                             .transition(.opacity.combined(with: .move(edge: .bottom)))
                     }
                 }
-                .padding(.vertical, Theme.Spacing.xl)
-                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.top, Theme.Spacing.sm)
+                .padding(.bottom, Theme.Spacing.xl)
+                .padding(.horizontal, Theme.Layout.screenGutter)
                 .frame(maxWidth: Theme.Layout.maxContentWidth, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .center)
                 .animation(reduceMotion ? nil : Theme.Animation.gentleSpring, value: selectedCategory)
@@ -182,18 +183,8 @@ struct ExportWorkoutsView: View {
 
 private extension ExportWorkoutsView {
     var heroHeader: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Text("Export")
-                .font(Theme.Typography.displayHeroCompact)
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-                .pageTitleAnchor()
-            Text("Save workouts, Apple Health data, or a full backup as files.")
-                .font(Theme.Typography.subheadline)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        ScreenHeader(title: "Export", subtitle: "Save a training log, Health records or a full backup.")
+            .pageTitleAnchor()
     }
 
     var categoryPicker: some View {
@@ -258,7 +249,7 @@ private extension ExportWorkoutsView {
         }
 
         return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            SectionHeading(title: "Workouts")
+            SectionHeading(title: "Include")
             ExportModeChipPicker(options: modeOptions, selection: $workoutMode)
             workoutModeDetail
         }
@@ -279,9 +270,11 @@ private extension ExportWorkoutsView {
                 if let llmEstimate {
                     llmSizePanel(llmEstimate)
                     Button { showingLogPreview = true } label: {
-                        TextLinkLabel(title: "Preview training log")
+                        Label("Preview training log", systemImage: "doc.text.magnifyingglass")
+                            .font(Theme.Typography.headline)
+                            .frame(maxWidth: .infinity, minHeight: Theme.Layout.minimumTapTarget)
                     }
-                    .buttonStyle(PressableCardButtonStyle())
+                    .buttonStyle(BrandSecondaryButtonStyle())
                     .accessibilityIdentifier("workoutExportPreview")
                 } else if let llmPreviewError {
                     Text(llmPreviewError)
@@ -309,7 +302,7 @@ private extension ExportWorkoutsView {
                         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                             Text("Complete training data")
                                 .font(Theme.Typography.headline)
-                            Text("Every field for the workouts you select, including muscle roles and saved breaks. Original values and set order, without sampling.")
+                            Text("Every field, including muscle roles and saved breaks. Original values and set order are preserved.")
                                 .font(Theme.Typography.subheadline)
                                 .foregroundStyle(Theme.Colors.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -383,8 +376,11 @@ private extension ExportWorkoutsView {
                 if workoutExportFormat == .llm {
                     Button(action: copyWorkoutLog) {
                         HStack(spacing: Theme.Spacing.sm) {
-                            if isCopyingWorkoutLog { ProgressView().tint(Theme.Colors.textPrimary) }
-                            else { Image(systemName: "doc.on.doc") }
+                            if isCopyingWorkoutLog {
+                                ProgressView().tint(Theme.Colors.textPrimary)
+                            } else {
+                                Image(systemName: "doc.on.doc")
+                            }
                             Text(isCopyingWorkoutLog ? "Copying…" : "Copy")
                                 .font(Theme.Typography.headline)
                         }
@@ -402,8 +398,7 @@ private extension ExportWorkoutsView {
         .padding(.horizontal, Theme.Layout.screenGutter)
         .padding(.vertical, Theme.Spacing.sm)
         .contentColumn()
-        .background(Theme.Colors.ground)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.Colors.rule).frame(height: 1) }
+        .background(.bar)
     }
 
     /// Byte reduction is measured; token count is explicitly a model-dependent estimate.
@@ -550,7 +545,7 @@ private extension ExportWorkoutsView {
         return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             SectionHeading(title: "Apple Health CSV", help: healthExportMode.footnote)
 
-            VStack(spacing: 0) {
+            VStack(spacing: Theme.Spacing.sm) {
                 ExportModeChipPicker(options: modeOptions, selection: $healthExportMode)
                 healthModeDetail
             }
@@ -705,6 +700,8 @@ private extension ExportWorkoutsView {
                         ExportInventoryRow(title: item.title, value: item.value, showsRule: index > 0)
                     }
                 }
+                .padding(Theme.Spacing.md)
+                .softCard()
             }
         }
     }
@@ -2029,7 +2026,6 @@ private enum ExportCategory: String, CaseIterable, Hashable, Identifiable {
         }
     }
 
-    /// Every export category shares the ink accent; color isn't carrying meaning here.
     var tint: Color { Theme.Colors.accent }
 }
 
@@ -2056,11 +2052,11 @@ private enum WorkoutExportMode: String, CaseIterable, Hashable, Identifiable {
             if workoutCount == 1 { return "1 workout" }
             return "\(workoutCount) workouts"
         case .byExercise:
-            return "Selected exercises"
+            return "Choose which exercises to export."
         case .byMuscle:
-            return "Selected muscle groups"
+            return "Choose which muscle groups to export."
         case .byDate:
-            return "Selected dates"
+            return "Choose specific training days."
         }
     }
 

@@ -65,7 +65,7 @@ struct HealthDashboardView: View {
     private var headerSubtitle: String {
         let workoutCount = currentWorkouts.count
         let healthCount = currentHealthData.count
-        return "\(rangeLabel). \(workoutCount) workouts, \(healthCount) with Health data."
+        return SharedFormatters.count(workoutCount, "workout") + " · \(healthCount) with Health data"
     }
 
     var body: some View {
@@ -73,29 +73,29 @@ struct HealthDashboardView: View {
             AdaptiveBackground()
 
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: Theme.Spacing.xxl) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.section) {
                     headerSection
-
-                    categorySection
 
                     if healthManager.healthDataStore.isEmpty {
                         emptyState
                     } else if currentHealthData.isEmpty {
                         rangeEmptyState
                     } else {
+                        categorySection
                         highlightsSection
-
                         quickStatsSection
-
-                        trendsSection
+                        if selectedCategory != .sessions {
+                            trendsSection
+                        }
 
                         if selectedCategory == .all || selectedCategory == .sessions {
                             recentSessionsSection
                         }
                     }
                 }
-                .padding(.vertical, Theme.Spacing.xxl)
-                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.top, Theme.Spacing.md)
+                .padding(.bottom, Theme.Spacing.xxl)
+                .padding(.horizontal, Theme.Layout.screenGutter)
                 .contentColumn()
             }
         }
@@ -194,99 +194,54 @@ struct HealthDashboardView: View {
     }
 
     private var categorySection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            FilterRowLabel(title: "Metric focus")
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Theme.Spacing.sm) {
-                    ForEach(HealthCategory.allCases) { category in
-                        Button {
-                            selectedCategory = category
-                        } label: {
-                            HStack(spacing: Theme.Spacing.xs) {
-                                Image(systemName: category.icon)
-                                    .font(Theme.Typography.caption)
-                                Text(category.title)
-                                    .font(Theme.Typography.subheadline)
-                            }
-                            .foregroundStyle(selectedCategory == category ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
-                            .padding(.horizontal, Theme.Spacing.md)
-                            .padding(.vertical, Theme.Spacing.sm)
-                            .frame(minHeight: 44)
-                            .background(
-                                RoundedRectangle(cornerRadius: Theme.CornerRadius.large, style: .continuous)
-                                    .fill(selectedCategory == category ? Theme.Colors.elevated : Theme.Colors.surface)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(category.title)
-                        .accessibilityAddTraits(selectedCategory == category ? .isSelected : [])
-                    }
-                }
-            }
-        }
+        AppSegmentedPicker(
+            title: "Metric focus", selection: $selectedCategory,
+            options: HealthCategory.allCases.map { ($0.title, $0) }
+        )
     }
 
+    @ViewBuilder
     private var highlightsSection: some View {
         let cards = highlightCards.filter { selectedCategory == .all || $0.category == selectedCategory }
-        return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            if !cards.isEmpty {
-                Text("Highlights")
-                    .font(Theme.Typography.sectionHeader2)
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Theme.Spacing.md) {
-                        ForEach(cards) { card in
-                            MetricTileButton(
-                                action: {
-                                    handleHighlightTap(card)
-                                },
-                                content: {
-                                    HighlightCard(model: card)
-                                }
-                            )
-                            .frame(width: dynamicTypeSize.isAccessibilitySize ? 300 : 240)
-                        }
+        if !cards.isEmpty {
+            let layout = dynamicTypeSize >= .xxLarge
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.md))
+                : AnyLayout(StatColumns(spacing: Theme.Spacing.sm))
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                SectionHeading(title: "Training day averages")
+                layout {
+                    ForEach(cards) { card in
+                        MetricTileButton(
+                            chevronPlacement: .none,
+                            action: { handleHighlightTap(card) },
+                            content: { HighlightCard(model: card) }
+                        )
+                        .accessibilityHint("Opens \(card.category.title) trends")
                     }
                 }
+                .padding(Theme.Spacing.lg)
+                .softCard()
             }
         }
     }
 
+    @ViewBuilder
     private var quickStatsSection: some View {
         let cards = summaryCards.filter { selectedCategory == .all || $0.category == selectedCategory }
-        return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            HStack {
-                Text("Quick stats")
-                    .font(Theme.Typography.sectionHeader2)
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                if dateRangeContext.selectedRange != .allTime {
-                    Text("vs previous")
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(Theme.Colors.textTertiary)
-                }
-            }
-
-            LazyVGrid(
-                columns: dynamicTypeSize.isAccessibilitySize
-                    ? [GridItem(.flexible())]
-                    : [GridItem(.adaptive(minimum: 160), spacing: Theme.Spacing.md)],
-                spacing: Theme.Spacing.md
-            ) {
-                ForEach(cards) { card in
-                    MetricTileButton(
-                        chevronPlacement: .bottomTrailing,
-                        action: {
-                            handleQuickStatTap(card)
-                        },
-                        content: {
-                            MetricSummaryCard(model: card)
-                        }
-                    )
+        if !cards.isEmpty {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                SectionHeading(
+                    title: "Workout summary",
+                    subtitle: dateRangeContext.selectedRange == .allTime ? nil : "Compared with the previous period"
+                )
+                VStack(spacing: 0) {
+                    ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+                        MetricTileButton(
+                            chevronPlacement: .none,
+                            action: { handleQuickStatTap(card) },
+                            content: { MetricSummaryCard(model: card).ledgerRow(showsRule: index > 0) }
+                        )
+                    }
                 }
             }
         }
@@ -340,7 +295,7 @@ struct HealthDashboardView: View {
 
     private var recentSessionsSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text("Recent workout Health")
+            Text("Recent sessions")
                 .font(Theme.Typography.sectionHeader2)
                 .foregroundStyle(Theme.Colors.textPrimary)
                 .accessibilityAddTraits(.isHeader)
@@ -512,12 +467,12 @@ struct HealthDashboardView: View {
                 summary: "Avg and peak heart rate across workouts.",
                 explanation: "Each point is taken from the workout's synced heart rate summary (average and max).",
                 series: [
-                    HealthMetricSeries(label: "Avg HR", unit: "bpm", color: .red, points: avgPoints),
-                    HealthMetricSeries(label: "Max HR", unit: "bpm", color: .pink.opacity(0.7), points: maxPoints)
+                    HealthMetricSeries(label: "Avg HR", unit: "bpm", color: HealthMetric.restingHeartRate.accentColor, points: avgPoints),
+                    HealthMetricSeries(label: "Max HR", unit: "bpm", color: MetricVisualStyle.rose, points: maxPoints)
                 ],
                 comparisonSeries: [
-                    HealthMetricSeries(label: "Avg HR", unit: "bpm", color: .red, points: previousAvgPoints),
-                    HealthMetricSeries(label: "Max HR", unit: "bpm", color: .pink.opacity(0.7), points: previousMaxPoints)
+                    HealthMetricSeries(label: "Avg HR", unit: "bpm", color: HealthMetric.restingHeartRate.accentColor, points: previousAvgPoints),
+                    HealthMetricSeries(label: "Max HR", unit: "bpm", color: MetricVisualStyle.rose, points: previousMaxPoints)
                 ]
             )
         case .sleep:
@@ -530,13 +485,13 @@ struct HealthDashboardView: View {
                 summary: "Total sleep hours leading into workouts.",
                 explanation: "Sleep points reflect total sleep time captured in Apple Health leading into workout days.",
                 series: [
-                    HealthMetricSeries(label: "Sleep", unit: "h", color: Theme.Colors.accentSecondary, points: sleepPoints)
+                    HealthMetricSeries(label: "Sleep", unit: "h", color: HealthMetric.sleep.accentColor, points: sleepPoints)
                 ],
                 comparisonSeries: [
                     HealthMetricSeries(
                         label: "Sleep",
                         unit: "h",
-                        color: Theme.Colors.accentSecondary,
+                        color: HealthMetric.sleep.accentColor,
                         points: previousSleepPoints
                     )
                 ]
@@ -571,11 +526,11 @@ struct HealthDashboardView: View {
                 summary: "Daily energy vs training output.",
                 explanation: "Load Ratio is workout volume divided by daily active energy to normalize output across days.",
                 series: [
-                    HealthMetricSeries(label: "Active energy", unit: "cal", color: .orange, points: energyPoints),
+                    HealthMetricSeries(label: "Active energy", unit: "cal", color: HealthMetric.activeEnergy.accentColor, points: energyPoints),
                     HealthMetricSeries(label: "Load ratio", unit: "ratio", color: Theme.Colors.accent, points: ratioPoints)
                 ],
                 comparisonSeries: [
-                    HealthMetricSeries(label: "Active energy", unit: "cal", color: .orange, points: previousEnergyPoints),
+                    HealthMetricSeries(label: "Active energy", unit: "cal", color: HealthMetric.activeEnergy.accentColor, points: previousEnergyPoints),
                     HealthMetricSeries(label: "Load ratio", unit: "ratio", color: Theme.Colors.accent, points: previousRatioPoints)
                 ]
             )
@@ -644,12 +599,12 @@ struct HealthDashboardView: View {
                 summary: "Body composition trends near workout days.",
                 explanation: "Weight and body fat points come from Apple Health samples near workout days and can vary with measurement timing.",
                 series: [
-                    HealthMetricSeries(label: "Weight", unit: "lb", color: Theme.Colors.accent, points: weightPoints),
-                    HealthMetricSeries(label: "Body fat", unit: "%", color: Theme.Colors.warning, points: bodyFatPoints)
+                    HealthMetricSeries(label: "Weight", unit: "lb", color: BodyFormat.weightTint, points: weightPoints),
+                    HealthMetricSeries(label: "Body fat", unit: "%", color: BodyFormat.bodyFatTint, points: bodyFatPoints)
                 ],
                 comparisonSeries: [
-                    HealthMetricSeries(label: "Weight", unit: "lb", color: Theme.Colors.accent, points: previousWeightPoints),
-                    HealthMetricSeries(label: "Body fat", unit: "%", color: Theme.Colors.warning, points: previousBodyFatPoints)
+                    HealthMetricSeries(label: "Weight", unit: "lb", color: BodyFormat.weightTint, points: previousWeightPoints),
+                    HealthMetricSeries(label: "Body fat", unit: "%", color: BodyFormat.bodyFatTint, points: previousBodyFatPoints)
                 ]
             )
         }
@@ -780,7 +735,7 @@ struct HealthDashboardView: View {
         if let avgWorkoutHR {
             highlightCards.append(
                 HighlightCardModel(
-                    title: "Avg workout HR",
+                    title: "Workout HR",
                     value: "\(Int(avgWorkoutHR)) bpm",
                     subtitle: "Average workout heart rate in this range",
                     icon: "heart.fill",
@@ -793,11 +748,11 @@ struct HealthDashboardView: View {
         if let avgSleep {
             highlightCards.append(
                 HighlightCardModel(
-                    title: "Avg sleep",
+                    title: "Sleep",
                     value: String(format: "%.1fh", avgSleep),
                     subtitle: "Average sleep duration in this range",
                     icon: "moon.zzz.fill",
-                    tint: Theme.Colors.accentSecondary,
+                    tint: HealthMetric.sleep.accentColor,
                     category: .sleep
                 )
             )
@@ -806,11 +761,11 @@ struct HealthDashboardView: View {
         if let avgEnergy {
             highlightCards.append(
                 HighlightCardModel(
-                    title: "Avg active energy",
+                    title: "Active energy",
                     value: "\(Int(avgEnergy)) cal",
                     subtitle: "Average active energy in this range",
                     icon: "flame.fill",
-                    tint: Theme.Colors.warning,
+                    tint: HealthMetric.activeEnergy.accentColor,
                     category: .activity
                 )
             )
@@ -857,7 +812,7 @@ struct HealthDashboardView: View {
                     value: "\(formatNumber(calories)) cal",
                     subtitle: "Active calories from workouts",
                     icon: "flame.fill",
-                    tint: Theme.Colors.warning,
+                    tint: HealthMetric.activeEnergy.accentColor,
                     delta: deltaText(current: calories, previous: prevCalories),
                     category: .activity
                 )
@@ -969,11 +924,11 @@ enum HealthMetricKind: String, Identifiable, Hashable {
 
     var tint: Color {
         switch self {
-        case .heartRate: return .red
-        case .sleep: return Theme.Colors.accentSecondary
-        case .activity: return .orange
+        case .heartRate: return HealthMetric.restingHeartRate.accentColor
+        case .sleep: return HealthMetric.sleep.accentColor
+        case .activity: return HealthMetric.activeEnergy.accentColor
         case .cardio: return Theme.Colors.success
-        case .body: return Theme.Colors.accent
+        case .body: return BodyFormat.weightTint
         }
     }
 
@@ -1064,28 +1019,27 @@ struct MetricSummaryModel: Identifiable {
 // MARK: - Components
 
 private struct HighlightCard: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let model: HighlightCardModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            HStack {
-                Image(systemName: model.icon)
-                    .foregroundStyle(model.tint)
-                Spacer()
-            }
-
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            Image(systemName: model.icon)
+                .font(Theme.Iconography.title3Strong)
+                .foregroundStyle(model.tint)
+                .accessibilityHidden(true)
             Text(model.value)
-                .font(Theme.Typography.title)
+                .font(Theme.Typography.number)
                 .foregroundStyle(Theme.Colors.textPrimary)
-
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
             Text(model.title)
-                .font(Theme.Typography.subheadline)
+                .font(Theme.Typography.captionStrong)
                 .foregroundStyle(Theme.Colors.textSecondary)
-
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(Theme.Spacing.lg)
-        .softCard(elevation: 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(model.title), \(model.value)")
     }
 }
 
@@ -1094,45 +1048,30 @@ private struct MetricSummaryCard: View {
     let model: MetricSummaryModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            HStack {
-                Image(systemName: model.icon)
-                    .font(Theme.Iconography.medium)
-                    .foregroundStyle(model.tint)
-                    .frame(width: 30, height: 30)
-                    .background(
-                        RoundedRectangle(cornerRadius: Theme.CornerRadius.small, style: .continuous)
-                            .fill(model.tint.opacity(Theme.Opacity.subtleFill))
-                    )
-                Spacer()
-                if let delta = model.delta {
-                    HStack(spacing: 4) {
-                        Image(systemName: delta.isPositive ? "arrow.up" : "arrow.down")
-                            .font(Theme.Typography.caption2)
-                        Text(delta.text)
-                            .font(Theme.Typography.captionBold)
-                    }
-                    .foregroundStyle(delta.isGood ? Theme.Colors.success : Theme.Colors.error)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(
-                        Capsule()
-                            .fill((delta.isGood ? Theme.Colors.success : Theme.Colors.error).opacity(Theme.Opacity.subtleFill))
-                    )
-                }
-            }
-
-            Text(model.value)
-                .font(Theme.Typography.title2)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
+            : AnyLayout(HStackLayout(spacing: Theme.Spacing.md))
+        layout {
+            Label(model.title, systemImage: model.icon)
+                .font(Theme.Typography.calloutStrong)
                 .foregroundStyle(Theme.Colors.textPrimary)
-
-            Text(model.title)
-                .font(Theme.Typography.captionBold)
-                .foregroundStyle(Theme.Colors.textSecondary)
-
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: Theme.Spacing.sm) {
+                if let delta = model.delta {
+                    Text(delta.text)
+                        .font(Theme.Typography.captionBold)
+                        .foregroundStyle(delta.isGood ? Theme.Colors.success : Theme.Colors.warning)
+                }
+                Text(model.value)
+                    .font(Theme.Typography.numberSmall)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                Image(systemName: "chevron.right")
+                    .font(Theme.Iconography.small)
+                    .foregroundStyle(Theme.Colors.textTertiary)
+                    .accessibilityHidden(true)
+            }
+            .layoutPriority(1)
         }
-        .padding(Theme.Spacing.lg)
-        .softCard(elevation: 2)
     }
 }
 
@@ -1180,7 +1119,7 @@ private struct TrendCard: View {
     var body: some View {
         let renderedPoints = series.sparklinePoints
 
-        MetricTileButton(chevronPlacement: .bottomTrailing, action: onTap) {
+        MetricTileButton(chevronPlacement: .none, action: onTap) {
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
@@ -1193,24 +1132,34 @@ private struct TrendCard: View {
                     }
                     Spacer()
                     Text(value)
-                        .font(Theme.Typography.title3)
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(
-                            Capsule()
-                                .fill(color.opacity(Theme.Opacity.subtleFill))
-                        )
+                        .font(Theme.Typography.number)
+                        .foregroundStyle(color)
+                    Image(systemName: "chevron.right")
+                        .font(Theme.Iconography.small)
+                        .foregroundStyle(Theme.Colors.textTertiary)
+                        .accessibilityHidden(true)
                 }
 
                 Chart(renderedPoints) { point in
+                    AreaMark(
+                        x: .value("Date", point.date),
+                        yStart: .value("Floor", sparklineYDomain.lowerBound),
+                        yEnd: .value("Value", point.value)
+                    )
+                    .foregroundStyle(LinearGradient(colors: [color.opacity(0.20), .clear], startPoint: .top, endPoint: .bottom))
                     LineMark(
                         x: .value("Date", point.date),
                         y: .value("Value", point.value)
                     )
                     .foregroundStyle(color)
                     .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
+                    if point.id == renderedPoints.last?.id {
+                        PointMark(x: .value("Date", point.date), y: .value("Value", point.value))
+                            .symbolSize(40)
+                            .foregroundStyle(color)
+                    }
                 }
+                .chartXScale(range: .plotDimension(startPadding: 5, endPadding: 5))
                 .chartYScale(domain: sparklineYDomain)
                 .chartYAxis(.hidden)
                 .chartXAxis(.hidden)
@@ -1284,12 +1233,16 @@ private struct HealthMetricDetailScreen: View {
         _selectedSeriesLabel = State(initialValue: detail.series.first?.label ?? "")
     }
 
+    private var availableSeries: [HealthMetricSeries] {
+        detail.series.filter { !$0.points.isEmpty }
+    }
+
     private var activeSeries: HealthMetricSeries? {
-        detail.series.first(where: { $0.label == selectedSeriesLabel }) ?? detail.series.first
+        availableSeries.first(where: { $0.label == selectedSeriesLabel }) ?? availableSeries.first
     }
 
     private var comparisonSeries: HealthMetricSeries? {
-        detail.comparisonSeries.first(where: { $0.label == selectedSeriesLabel })
+        detail.comparisonSeries.first(where: { $0.label == activeSeries?.label })
     }
 
     private var statColumns: [GridItem] {
@@ -1306,11 +1259,11 @@ private struct HealthMetricDetailScreen: View {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xxl) {
                     headerSection
 
-                    if detail.series.count > 1 {
+                    if availableSeries.count > 1 {
                         AppSegmentedPicker(
                             title: "Series",
-                            selection: $selectedSeriesLabel,
-                            options: detail.series.map { ($0.label, $0.label) }
+                            selection: Binding(get: { activeSeries?.label ?? "" }, set: { selectedSeriesLabel = $0 }),
+                            options: availableSeries.map { ($0.label, $0.label) }
                         )
                     }
 
@@ -1323,8 +1276,9 @@ private struct HealthMetricDetailScreen: View {
                     }
 
                 }
-                .padding(.vertical, Theme.Spacing.xxl)
-                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.top, Theme.Spacing.md)
+                .padding(.bottom, Theme.Spacing.xxl)
+                .padding(.horizontal, Theme.Layout.screenGutter)
                 .contentColumn()
             }
         }
@@ -1353,7 +1307,7 @@ private struct HealthMetricDetailScreen: View {
         return InteractiveTimeSeriesChart(
             points: points,
             color: series.color,
-            areaFill: false,
+            areaFill: true,
             height: 220,
             showsControls: false,
             valueText: { formatValue($0, unit: series.unit) },
@@ -1396,10 +1350,9 @@ private struct HealthMetricDetailScreen: View {
 
     private func dataPointsSection(for series: HealthMetricSeries) -> some View {
         let points = series.points.reversed()
-        return LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text("Readings")
-                .font(Theme.Typography.headline)
-                .foregroundStyle(Theme.Colors.textPrimary)
+        return LazyVStack(alignment: .leading, spacing: 0) {
+            SectionHeading(title: "Readings")
+                .padding(.bottom, Theme.Spacing.md)
 
             ForEach(points) { point in
                 HStack {
@@ -1411,8 +1364,7 @@ private struct HealthMetricDetailScreen: View {
                         .font(Theme.Typography.subheadline)
                         .foregroundStyle(Theme.Colors.textPrimary)
                 }
-                .padding(Theme.Spacing.md)
-                .softCard(elevation: 1)
+                .ledgerRow()
             }
         }
     }
@@ -1516,15 +1468,15 @@ private struct WorkoutHealthCard: View {
 
             HStack(spacing: Theme.Spacing.lg) {
                 if let avgHR = healthData.avgHeartRate {
-                    metricPill(icon: "heart.fill", value: "\(Int(avgHR))", unit: "bpm", color: .red)
+                    metricPill(icon: "heart.fill", value: "\(Int(avgHR))", unit: "bpm", color: HealthMetric.restingHeartRate.accentColor)
                 }
 
                 if let cals = healthData.activeCalories {
-                    metricPill(icon: "flame.fill", value: "\(Int(cals))", unit: "cal", color: .orange)
+                    metricPill(icon: "flame.fill", value: "\(Int(cals))", unit: "cal", color: HealthMetric.activeEnergy.accentColor)
                 }
 
                 if let maxHR = healthData.maxHeartRate {
-                    metricPill(icon: "bolt.heart", value: "\(Int(maxHR))", unit: "max", color: .pink)
+                    metricPill(icon: "bolt.heart", value: "\(Int(maxHR))", unit: "max", color: MetricVisualStyle.rose)
                 }
 
                 Spacer()

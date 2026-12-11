@@ -27,7 +27,7 @@ struct ExerciseTaggingView: View {
                         StatsPageHeader(
                             eyebrow: "Training",
                             title: "Muscle roles",
-                            subtitle: "Give each exercise its place in your training.",
+                            subtitle: "Primary muscles count for one set and secondary muscles for half.",
                             help: "Assign primary and secondary muscles to each exercise. These roles are used in muscle charts and exports."
                         )
 
@@ -46,6 +46,20 @@ struct ExerciseTaggingView: View {
                                 tint: Theme.Colors.accent
                             )
                         } else {
+                            if searchText.isEmpty {
+                                let taggedCount = taggedFilteredExercises.count
+                                let total = cachedExerciseItems.count
+                                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                                    Text("\(taggedCount) of \(total) exercises tagged")
+                                        .font(Theme.Typography.headline)
+                                        .foregroundStyle(Theme.Colors.textPrimary)
+                                    ProgressView(value: Double(taggedCount), total: Double(total))
+                                        .tint(Theme.Colors.accent)
+                                }
+                                .padding(Theme.Spacing.md)
+                                .softCard()
+                                .accessibilityElement(children: .combine)
+                            }
                             LazyVStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                                 if !untaggedFilteredExercises.isEmpty {
                                     exerciseSection(title: "Untagged", exercises: untaggedFilteredExercises)
@@ -147,14 +161,19 @@ private struct ExerciseTaggingRow: View {
     }
 
     private var roleSummary: String {
-        MuscleContributionPolicy.exportDescription(assignments)
+        let primary = assignments.filter { $0.role == .primary }.map(\.tag.displayName)
+        let secondary = assignments.filter { $0.role == .secondary }.map(\.tag.displayName)
+        guard !secondary.isEmpty else { return primary.joined(separator: ", ") }
+        return primary.joined(separator: ", ") + " · Secondary " + secondary.joined(separator: ", ")
     }
 
     var body: some View {
         HStack(spacing: Theme.Spacing.md) {
             Image(systemName: assignments.isEmpty ? "tag.slash.fill" : "tag.fill")
                 .foregroundStyle(iconTint)
-                .frame(width: 30, height: 30)
+                .frame(width: 36, height: 36)
+                .background(iconTint.opacity(0.1), in: Circle())
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {

@@ -10,7 +10,7 @@ struct MuscleBalanceDetailView: View {
             AdaptiveBackground()
 
             ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: Theme.Spacing.xxl) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.section) {
                     StatsPageHeader(
                         eyebrow: rangeLabel ?? "Muscles",
                         title: "Muscle balance",
@@ -19,8 +19,7 @@ struct MuscleBalanceDetailView: View {
 
                     MuscleHeatmapView(
                         dataManager: dataManager,
-                        dateRange: dateRange,
-                        rangeLabel: rangeLabel
+                        dateRange: dateRange
                     )
                 }
                 .padding(.vertical, Theme.Spacing.xl)

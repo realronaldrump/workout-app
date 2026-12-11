@@ -33,7 +33,7 @@ struct ExportSelectionButton: View {
 
                 Text(summary)
                     .font(Theme.Typography.subheadlineStrong)
-                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .foregroundStyle(Theme.Colors.accent)
                     .multilineTextAlignment(.trailing)
 
                 Image(systemName: "chevron.right")
@@ -67,8 +67,9 @@ struct ExportSelectionToolbar: View {
 
         layout {
             Text("\(selectedCount) of \(totalCount) selected")
-                .font(Theme.Typography.captionBold)
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .font(Theme.Typography.footnoteStrong)
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .monospacedDigit()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -89,10 +90,10 @@ struct ExportSelectionToolbar: View {
                         .frame(minWidth: Theme.Layout.minimumTapTarget, minHeight: Theme.Layout.minimumTapTarget)
                         .contentShape(Rectangle())
                 }
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(Theme.Colors.accent)
                 .disabled(selectedCount == 0)
             }
-            .font(Theme.Typography.captionBold)
+            .font(Theme.Typography.footnoteStrong)
             .buttonStyle(AppInteractionButtonStyle())
             .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
         }
@@ -135,7 +136,7 @@ struct ExportSelectableRow<Content: View>: View {
             .padding(.vertical, Theme.Spacing.sm)
             .frame(minHeight: Theme.Layout.minimumTapTarget)
             .background(
-                isSelected ? Theme.Colors.panelStrong : Theme.Colors.panel,
+                isSelected ? Theme.Colors.accentTint : Theme.Colors.panel,
                 in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
             )
         }
@@ -148,7 +149,7 @@ struct ExportSelectableRow<Content: View>: View {
     }
 }
 
-/// The action that produces a file. One per section is primary (ink); companions
+/// The action that produces a file. One per section is primary; companions
 /// such as "Copy to clipboard" use the outlined secondary style.
 struct ExportPrimaryButton: View {
     let title: String
@@ -214,52 +215,56 @@ struct ExportModeChipPicker<Value: Hashable>: View {
     var tint: Color = Theme.Colors.accent
 
     var body: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            AppSegmentedPicker(title: "Include", selection: $selection, options: options.map { (label: $0.title, value: $0.value) })
-        } else {
-            VStack(spacing: 0) {
-                ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
-                    row(for: option, showsRule: index > 0)
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            if dynamicTypeSize.isAccessibilitySize {
+                AppSegmentedPicker(title: "Include", selection: $selection, options: options.map { (label: $0.title, value: $0.value) })
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 148), spacing: Theme.Spacing.sm)], spacing: Theme.Spacing.sm) {
+                    ForEach(options) { option in
+                        choice(option)
+                    }
                 }
+            }
+
+            if let current = options.first(where: { $0.value == selection }) {
+                Text(current.subtitle)
+                    .font(Theme.Typography.subheadline)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
-    @ViewBuilder
-    private func row(for option: ExportModeOption<Value>, showsRule: Bool) -> some View {
-        let isSelected = selection == option.value
-
-        Button {
-            if !isSelected {
-                selection = option.value
-                Haptics.toggle()
-            }
+    private func choice(_ option: ExportModeOption<Value>) -> some View {
+        let isSelected = option.value == selection
+        let shape = RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
+        return Button {
+            guard !isSelected else { return }
+            selection = option.value
+            Haptics.toggle()
         } label: {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
-                Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
-                    .font(Theme.Typography.title4)
-                    .foregroundStyle(isSelected ? tint : Theme.Colors.textTertiary)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(option.title)
-                        .font(isSelected ? Theme.Typography.headline : Theme.Typography.body)
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                    Text(option.subtitle)
-                        .font(Theme.Typography.subheadline)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Spacer(minLength: 0)
+            HStack(spacing: Theme.Spacing.sm) {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : option.systemImage)
+                    .foregroundStyle(isSelected ? tint : Theme.Colors.textMuted)
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
+                Text(option.title)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .ledgerRow(showsRule: showsRule, verticalPadding: Theme.Spacing.sm)
-            .contentShape(Rectangle())
+            .font(Theme.Typography.subheadlineStrong)
+            .foregroundStyle(isSelected ? tint : Theme.Colors.textPrimary)
+            .padding(.horizontal, Theme.Spacing.sm)
+            .padding(.vertical, Theme.Spacing.xs)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .background(isSelected ? Theme.Colors.accentTint : Theme.Colors.panel, in: shape)
+            .overlay { shape.strokeBorder(isSelected ? tint : Theme.Colors.rule, lineWidth: isSelected ? 1.5 : 1) }
+            .contentShape(shape)
         }
         .buttonStyle(AppInteractionButtonStyle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(option.title), \(option.subtitle)")
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityLabel(option.title)
+        .accessibilityValue(option.subtitle)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

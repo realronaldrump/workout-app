@@ -28,7 +28,10 @@ struct ExerciseCard: View {
                     onViewHistory?(exercise.name)
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
+                        let titleLayout = dynamicTypeSize.isAccessibilitySize
+                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+                            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm))
+                        titleLayout {
                             exerciseTitle
                             if personalRecordDate != nil {
                                 PRTag()
@@ -41,7 +44,7 @@ struct ExerciseCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AppInteractionButtonStyle())
                 .disabled(onViewHistory == nil)
                 .accessibilityHint(onViewHistory == nil ? "" : "Opens this exercise's history")
 
@@ -65,7 +68,21 @@ struct ExerciseCard: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
             } else {
                 VStack(spacing: 2) {
-                    ForEach(Array(exercise.sets.enumerated()), id: \.offset) { index, set in
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        HStack(spacing: Theme.Spacing.md) {
+                            Text("Set")
+                                .frame(minWidth: setBadgeSize, alignment: .leading)
+                            Text(isCardio ? "Result" : "Load × reps")
+                            Spacer(minLength: 0)
+                            if !isCardio && exercise.hasVolume { Text("Volume (lb)") }
+                        }
+                        .font(Theme.Typography.captionStrong)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .padding(.horizontal, Theme.Spacing.sm)
+                        .padding(.vertical, Theme.Spacing.xs)
+                        .accessibilityHidden(true)
+                    }
+                    ForEach(Array(exercise.sets.enumerated()), id: \.element.id) { index, set in
                         setRow(index: index, set: set)
                             .padding(.horizontal, Theme.Spacing.sm)
                             .padding(.vertical, 6)
@@ -73,8 +90,8 @@ struct ExerciseCard: View {
                                 RoundedRectangle(cornerRadius: Theme.CornerRadius.small, style: .continuous)
                                     .fill(
                                         highlightedSetIDs.contains(set.id)
-                                            ? Theme.Colors.plateYellow.opacity(0.18)
-                                            : Color.clear
+                                            ? Theme.Colors.warmTint
+                                            : index.isMultiple(of: 2) ? Theme.Colors.panelInset : Color.clear
                                     )
                             )
                     }
@@ -126,8 +143,11 @@ struct ExerciseCard: View {
     private func setRow(index: Int, set: WorkoutSet) -> some View {
         let isRecord = highlightedSetIDs.contains(set.id)
 
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
-            Text("\(index + 1)")
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Theme.Spacing.md))
+        layout {
+            Text(dynamicTypeSize.isAccessibilitySize ? "Set \(index + 1)" : "\(index + 1)")
                 .font(Theme.Typography.numberSmall)
                 .foregroundStyle(Theme.Colors.textSecondary)
                 .frame(minWidth: setBadgeSize, alignment: .leading)
@@ -139,37 +159,28 @@ struct ExerciseCard: View {
                     .foregroundStyle(Theme.Colors.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(WorkoutValueFormatter.weightText(set.weight))
-                        .font(Theme.Typography.title4Bold)
-                        .monospacedDigit()
-                    Text("lb")
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                    Text("×")
-                        .font(Theme.Typography.subheadline)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                    Text("\(set.reps)")
-                        .font(Theme.Typography.title4Bold)
-                        .monospacedDigit()
-                }
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(WorkoutValueFormatter.weightText(set.weight)) pounds for \(set.reps) reps")
+                let load = WorkoutValueFormatter.weightText(set.weight)
+                Text("\(load) lb × \(set.reps)")
+                    .font(Theme.Typography.title4Bold)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("\(load) pounds for \(set.reps) reps")
             }
 
             if isRecord {
                 PRTag()
             }
 
-            Spacer(minLength: Theme.Spacing.xs)
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
 
-            if !isCardio && !dynamicTypeSize.isAccessibilitySize {
-                Text(WorkoutValueFormatter.weightText(set.weight * Double(set.reps)))
+            if !isCardio && exercise.hasVolume {
+                let volume = WorkoutValueFormatter.weightText(set.weight * Double(set.reps))
+                Text(dynamicTypeSize.isAccessibilitySize ? "\(volume) lb of volume" : volume)
                     .font(Theme.Typography.subheadline)
                     .monospacedDigit()
                     .foregroundStyle(Theme.Colors.textTertiary)
-                    .accessibilityLabel("\(WorkoutValueFormatter.weightText(set.weight * Double(set.reps))) pounds of volume")
+                    .accessibilityLabel("\(volume) pounds of volume")
             }
         }
         .accessibilityElement(children: .combine)

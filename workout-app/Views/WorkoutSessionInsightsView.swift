@@ -1,77 +1,45 @@
 import SwiftUI
-import Charts
-
-private enum SessionInsightFocus: Hashable {
-    case volume
-    case exercises
-    case health
-}
 
 struct WorkoutSessionInsightsView: View {
     let workout: Workout
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject var healthManager: HealthKitManager
     @EnvironmentObject var dataManager: WorkoutDataManager
     @EnvironmentObject var annotationsManager: WorkoutAnnotationsManager
     @EnvironmentObject var gymProfilesManager: GymProfilesManager
-    @State private var selectedFocus: SessionInsightFocus?
-    @State private var selectedVolumeExerciseName: String?
+    @State private var rankBySets = false
     @State private var selectedExercise: ExerciseSelection?
-    private let maxContentWidth: CGFloat = 760
-    private var statColumns: [GridItem] {
-        [GridItem(.adaptive(minimum: 120, maximum: 210), spacing: Theme.Spacing.md)]
-    }
-
-    private struct ExerciseVolumePoint: Identifiable {
-        let name: String
-        let volume: Double
-
-        var id: String { name }
-    }
-
-    private var exerciseVolumes: [ExerciseVolumePoint] {
-        ExerciseAggregation.aggregateExercises(in: workout, resolver: ExerciseIdentityResolver.current)
-            .compactMap { exercise in
-                guard exercise.hasVolume else { return nil }
-                return ExerciseVolumePoint(name: exercise.name, volume: exercise.totalVolume)
-            }
-            .sorted { $0.volume > $1.volume }
-            .prefix(12)
-            .reversed()
-    }
 
     var body: some View {
+        let exercises = ExerciseAggregation.aggregateExercises(in: workout, resolver: ExerciseIdentityResolver.current)
+        let volume = exercises.reduce(0.0) { $0 + $1.totalVolume }
+        let sets = exercises.reduce(0) { $0 + $1.sets.count }
         ZStack {
             AdaptiveBackground()
 
-            ScrollViewReader { proxy in
-                ScrollView(showsIndicators: false) {
-                    LazyVStack(alignment: .leading, spacing: Theme.Spacing.xxl) {
-                        header
+            ScrollView(showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: Theme.Spacing.section) {
+                    StatsPageHeader(
+                        eyebrow: "Session breakdown",
+                        title: workout.name,
+                        subtitle: workout.date.formatted(date: .complete, time: .shortened),
+                        systemImage: "chart.bar.doc.horizontal"
+                    )
 
-                        volumeChartSection
-                            .id(SessionInsightFocus.volume)
-
-                        statsSection
-
-                        healthSnapshotSection
-                            .id(SessionInsightFocus.health)
-
-                        exerciseLinksSection
-                            .id(SessionInsightFocus.exercises)
+                    if exercises.isEmpty {
+                        EmptyStateCard(title: "No exercises", message: "This session has no recorded exercises.")
+                    } else {
+                        breakdown(exercises, volume: volume, sets: sets)
                     }
-                    .padding(.vertical, Theme.Spacing.xl)
-                    .padding(.horizontal, Theme.Spacing.lg)
-                    .frame(maxWidth: maxContentWidth, alignment: .leading)
-                    .frame(maxWidth: .infinity, alignment: .center)
+
+                    healthSnapshotSection
                 }
-                .onChange(of: selectedFocus) { _, focus in
-                    guard let focus else { return }
-                    withAnimation(reduceMotion ? nil : Theme.Animation.smooth) {
-                        proxy.scrollTo(focus, anchor: .top)
-                    }
-                }
+                .padding(.top, Theme.Spacing.sm)
+                .padding(.bottom, Theme.Spacing.xxl)
+                .padding(.horizontal, Theme.Layout.screenGutter)
+                .contentColumn()
             }
         }
         .collapsingTitle("Session")
@@ -85,267 +53,143 @@ struct WorkoutSessionInsightsView: View {
         }
     }
 
-    private var header: some View {
-        StatsPageHeader(
-            eyebrow: "Session breakdown",
-            title: workout.name,
-            subtitle: workout.date.formatted(date: .complete, time: .shortened),
-            systemImage: "chart.bar.doc.horizontal"
-        )
-    }
-
-    private var volumeChartSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            SectionHeading(title: "Volume by exercise")
-
-            if exerciseVolumes.isEmpty {
-                Text("No exercise volume data.")
-                    .font(Theme.Typography.body)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    .padding(Theme.Spacing.lg)
-                    .softCard(elevation: 1)
-            } else {
-                if let selectedVolumeExercise {
-                    AnalysisTile(
-                        role: .navigate,
-                        destination: "\(selectedVolumeExercise.name) analysis",
-                        accessibilityLabel: "\(selectedVolumeExercise.name), \(SharedFormatters.volumeWithUnit(selectedVolumeExercise.volume))",
-                        action: {
-                            selectedExercise = ExerciseSelection(id: selectedVolumeExercise.name)
-                        },
-                        content: {
-                            HStack(spacing: Theme.Spacing.sm) {
-                                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                                    Text("Selected exercise")
-                                        .sectionHeaderStyle()
-                                    Text(selectedVolumeExercise.name)
-                                        .font(Theme.Typography.bodyBold)
-                                        .foregroundStyle(Theme.Colors.textPrimary)
-                                    Text(SharedFormatters.volumeWithUnit(selectedVolumeExercise.volume))
-                                        .font(Theme.Typography.caption)
-                                        .foregroundStyle(Theme.Colors.textSecondary)
-                                }
-                            }
-                        }
-                    )
-                }
-
-                Chart(exerciseVolumes) { point in
-                    BarMark(
-                        x: .value("Volume", point.volume),
-                        y: .value("Exercise", point.name)
-                    )
-                    .foregroundStyle(
-                        selectedVolumeExerciseName == nil || selectedVolumeExerciseName == point.name
-                            ? Theme.Colors.accent
-                            : Theme.Colors.textTertiary
-                    )
-                    .annotation(position: .trailing) {
-                        Text(SharedFormatters.volumeCompact(point.volume))
-                            .font(Theme.Typography.caption)
-                            .foregroundStyle(Theme.Colors.textTertiary)
-                    }
-
-                    if selectedVolumeExerciseName == point.name {
-                        RuleMark(y: .value("Selected exercise", point.name))
-                            .foregroundStyle(Theme.Colors.textPrimary)
-                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                    }
-                }
-                .chartYSelection(value: $selectedVolumeExerciseName)
-                .frame(height: CGFloat(exerciseVolumes.count) * 38 + 20)
-                .chartPlotStyle { plotArea in
-                    plotArea.clipped()
-                }
-                .chartXAxis {
-                    AxisMarks { value in
-                        AxisGridLine()
-                        AxisValueLabel {
-                            if let axisValue = value.as(Double.self) {
-                                Text(SharedFormatters.volumeCompact(axisValue))
-                            }
-                        }
-                    }
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Volume by exercise")
-                .accessibilityValue(volumeChartAccessibilityValue)
-                .padding(Theme.Spacing.lg)
-                .softCard(elevation: 2)
-            }
+    /// A single, navigable ranking keeps long exercise names readable and includes
+    /// unweighted movements. The bars measure each movement's share of the total.
+    private func breakdown(_ exercises: [Exercise], volume: Double, sets: Int) -> some View {
+        let bySets = rankBySets || volume <= 0
+        let total = bySets ? Double(sets) : volume
+        let rows = exercises.map { exercise in
+            (name: exercise.name, value: bySets ? Double(exercise.sets.count) : exercise.totalVolume)
+        }.sorted { lhs, rhs in
+            if lhs.value == rhs.value { return lhs.name < rhs.name }
+            return lhs.value > rhs.value
         }
-    }
-
-    private var volumeChartAccessibilityValue: String {
-        guard let highest = exerciseVolumes.max(by: { $0.volume < $1.volume }) else {
-            return "No exercise volume data"
-        }
-        let total = exerciseVolumes.reduce(0) { $0 + $1.volume }
-        return "\(exerciseVolumes.count) exercises. Highest: \(highest.name), "
-            + "\(SharedFormatters.volumeCompact(highest.volume)). Total \(SharedFormatters.volumeCompact(total))."
-    }
-
-    private var selectedVolumeExercise: ExerciseVolumePoint? {
-        guard let selectedVolumeExerciseName else { return nil }
-        return exerciseVolumes.first { $0.name == selectedVolumeExerciseName }
-    }
-
-    private var statsSection: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.md))
+            : AnyLayout(StatColumns())
         return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text("Stats")
-                .font(Theme.Typography.title3)
-                .foregroundStyle(Theme.Colors.textPrimary)
-
-            LazyVGrid(columns: statColumns, spacing: Theme.Spacing.md) {
-                MetricStatPill(
-                    title: "Volume",
-                    value: SharedFormatters.volumeCompact(
-                        ExerciseAggregation.totalVolume(for: workout, resolver: ExerciseIdentityResolver.current)
-                    ),
-                    isSelected: selectedFocus == .volume,
-                    action: { selectedFocus = .volume }
-                )
-                MetricStatPill(
-                    title: "Total sets",
-                    value: "\(ExerciseAggregation.totalSets(for: workout, resolver: ExerciseIdentityResolver.current))",
-                    isSelected: selectedFocus == .exercises,
-                    action: { selectedFocus = .exercises }
-                )
-                MetricStatPill(
-                    title: "Exercises",
-                    value: "\(ExerciseAggregation.exerciseCount(for: workout, resolver: ExerciseIdentityResolver.current))",
-                    isSelected: selectedFocus == .exercises,
-                    action: { selectedFocus = .exercises }
-                )
+            layout {
+                if volume > 0 {
+                    DisplayStat(value: SharedFormatters.volumeCompact(volume), label: "lb lifted",
+                                tint: bySets ? Theme.Colors.textPrimary : Theme.Colors.accent)
+                }
+                DisplayStat(value: sets.formatted(), label: "total sets",
+                            tint: bySets ? Theme.Colors.accent : Theme.Colors.textPrimary)
+                DisplayStat(value: exercises.count.formatted(), label: "exercises")
             }
+            if volume > 0 {
+                AppSegmentedPicker(
+                    title: "Rank exercises by",
+                    selection: $rankBySets,
+                    options: [("Volume", false), ("Sets", true)]
+                )
+                .accessibilityIdentifier("session-breakdown-mode")
+            }
+
+            VStack(spacing: 0) {
+                ForEach(rows, id: \.name) { row in
+                    rankingRow(name: row.name, value: row.value, total: total, bySets: bySets)
+                }
+            }
+            .animation(reduceMotion ? nil : Theme.Animation.smooth, value: bySets)
         }
         .padding(Theme.Spacing.lg)
-        .softCard(elevation: 2)
+        .softCard()
+    }
+
+    private func rankingRow(name: String, value: Double, total: Double, bySets: Bool) -> some View {
+        let fraction = total > 0 ? min(1, max(value / total, 0)) : 0
+        let amount = bySets
+            ? SharedFormatters.count(Int(value), "set")
+            : SharedFormatters.volumeWithUnit(value)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm))
+        return Button {
+            Haptics.selection()
+            selectedExercise = ExerciseSelection(id: name)
+        } label: {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                layout {
+                    Text(name)
+                        .font(Theme.Typography.headline)
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                    HStack(spacing: 5) {
+                        Text(amount)
+                            .font(Theme.Typography.footnoteStrong)
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                        Image(systemName: "chevron.right")
+                            .font(Theme.Iconography.small)
+                            .foregroundStyle(Theme.Colors.accent)
+                    }
+                    .layoutPriority(1)
+                }
+                GeometryReader { proxy in
+                    Capsule().fill(Theme.Colors.panelStrong)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(Theme.Colors.accent.gradient)
+                                .frame(width: proxy.size.width * CGFloat(fraction))
+                        }
+                }
+                .frame(height: 7)
+            }
+            .padding(.vertical, Theme.Spacing.sm)
+            .frame(minHeight: Theme.Layout.minimumTapTarget)
+            .contentShape(.rect)
+        }
+        .buttonStyle(AppInteractionButtonStyle())
+        .accessibilityLabel(name)
+        .accessibilityValue("\(amount), \(fraction.formatted(.percent.precision(.fractionLength(0)))) of session")
+        .accessibilityHint("Opens exercise history")
     }
 
     private var healthSnapshotSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text("Health snapshot")
-                .font(Theme.Typography.title3)
-                .foregroundStyle(Theme.Colors.textPrimary)
-
             if let data = healthManager.getHealthData(for: workout.id) {
-                LazyVGrid(columns: statColumns, spacing: Theme.Spacing.md) {
-                    if let avgHR = data.avgHeartRate {
-                        MetricStatPill(
-                            title: "Avg HR",
-                            value: "\(Int(avgHR)) bpm",
-                            isSelected: selectedFocus == .health,
-                            action: { selectedFocus = .health }
-                        )
+                SectionHeading(title: "Health snapshot") {
+                    NavigationLink {
+                        WorkoutHealthInsightsView(workout: workout)
+                    } label: {
+                        TextLinkLabel(title: "Details")
                     }
-                    if let maxHR = data.maxHeartRate {
-                        MetricStatPill(
-                            title: "Max HR",
-                            value: "\(Int(maxHR)) bpm",
-                            isSelected: selectedFocus == .health,
-                            action: { selectedFocus = .health }
-                        )
+                    .buttonStyle(AppInteractionButtonStyle())
+                }
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.md))
+                    : AnyLayout(StatColumns())
+                VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                    if data.avgHeartRate != nil || data.maxHeartRate != nil || data.activeCalories != nil {
+                        layout {
+                            if let avg = data.avgHeartRate {
+                                DisplayStat(value: "\(Int(avg))", label: "avg bpm")
+                            }
+                            if let maxHR = data.maxHeartRate {
+                                DisplayStat(value: "\(Int(maxHR))", label: "max bpm")
+                            }
+                            if let calories = data.activeCalories {
+                                DisplayStat(value: "\(Int(calories))", label: "active cal")
+                            }
+                        }
+                    } else if data.heartRateSamples.isEmpty {
+                        Text("No heart rate or active energy for this workout.")
+                            .font(Theme.Typography.subheadline)
+                            .foregroundStyle(Theme.Colors.textSecondary)
                     }
-                    if let cals = data.activeCalories {
-                        MetricStatPill(
-                            title: "Calories",
-                            value: "\(Int(cals)) cal",
-                            isSelected: selectedFocus == .health,
-                            action: { selectedFocus = .health }
-                        )
+                    if !data.heartRateSamples.isEmpty {
+                        WorkoutHRChart(samples: data.heartRateSamples)
                     }
                 }
-
-                if !data.heartRateSamples.isEmpty {
-                    WorkoutHRChart(samples: data.heartRateSamples)
-                        .padding(Theme.Spacing.lg)
-                        .softCard(elevation: 2)
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(Theme.Spacing.lg)
+                .softCard()
             } else {
+                SectionHeading(title: "Health snapshot")
                 Text("No health data synced for this workout.")
                     .font(Theme.Typography.body)
                     .foregroundStyle(Theme.Colors.textSecondary)
-                    .padding(Theme.Spacing.lg)
-                    .softCard(elevation: 1)
             }
         }
-    }
-
-    private var exerciseLinksSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text("Exercises")
-                .font(Theme.Typography.title3)
-                .foregroundStyle(Theme.Colors.textPrimary)
-
-            let sorted = Array(
-                ExerciseAggregation.aggregateExercises(in: workout, resolver: ExerciseIdentityResolver.current)
-                    .compactMap { exercise -> (name: String, volume: Double)? in
-                        guard exercise.hasVolume else { return nil }
-                        return (name: exercise.name, volume: exercise.totalVolume)
-                    }
-                    .sorted { $0.volume > $1.volume }
-                    .prefix(8)
-            )
-
-            if sorted.isEmpty {
-                EmptyStateCard(title: "No exercises with volume", message: "Exercises without logged weight are not listed.")
-            } else {
-                ForEach(sorted, id: \.name) { item in
-                    NavigationLink(
-                        destination: ExerciseDetailView(
-                            exerciseName: item.name,
-                            dataManager: dataManager,
-                            annotationsManager: annotationsManager,
-                            gymProfilesManager: gymProfilesManager
-                        )
-                    ) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(item.name)
-                                    .font(Theme.Typography.headline)
-                                    .foregroundStyle(Theme.Colors.textPrimary)
-                                Text("\(SharedFormatters.volumeCompact(item.volume)) volume")
-                                    .font(Theme.Typography.caption)
-                                    .foregroundStyle(Theme.Colors.textSecondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(Theme.Typography.caption)
-                                .foregroundStyle(Theme.Colors.textTertiary)
-                        }
-                        .padding(Theme.Spacing.lg)
-                        .softCard(elevation: 1)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-    }
-}
-
-private struct MetricStatPill: View {
-    let title: String
-    let value: String
-    let isSelected: Bool
-    let action: () -> Void
-
-    var body: some View {
-        AnalysisTile(
-            role: .focus,
-            destination: title,
-            accessibilityLabel: "\(title), \(value)",
-            isSelected: isSelected,
-            action: action,
-            content: {
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    Text(title)
-                        .sectionHeaderStyle()
-                    Text(value)
-                        .font(Theme.Typography.cardHeader)
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                }
-            }
-        )
     }
 }

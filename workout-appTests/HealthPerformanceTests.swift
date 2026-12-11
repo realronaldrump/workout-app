@@ -157,6 +157,11 @@ final class HealthPerformanceTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(began), 1.0)
     }
 
+    func testChartSamplerKeepsTheLargestDeviationWithThreeMarks() {
+        let values = [1.0, 2, 16, 4, 5]
+        XCTAssertEqual(HealthChartPointSampler.sampled(values, limit: 3, value: { $0 }), [1, 16, 5])
+    }
+
     func testChartPointSamplerCapsMarksAndPreservesExtrema() {
         let start = Date(timeIntervalSinceReferenceDate: 0)
         let points = (0..<1_000).map { index in

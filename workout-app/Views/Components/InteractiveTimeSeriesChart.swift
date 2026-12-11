@@ -180,7 +180,7 @@ struct InteractiveTimeSeriesChart: View {
             // updates stay inside the canvas and do not rebuild the O(n) render data.
             .id(renderData.key)
 
-            if showsControls {
+            if showsControls, zoomPresets.count > 1 {
                 controls
             }
         }
@@ -211,19 +211,24 @@ struct InteractiveTimeSeriesChart: View {
                     Text("Zoom \(zoomLabel)")
                         .font(Theme.Typography.caption)
                 }
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(Theme.Colors.accent)
+                .padding(.horizontal, Theme.Spacing.md)
+                .frame(minHeight: Theme.Layout.minimumTapTarget)
+                .background(Theme.Colors.panelInset, in: Capsule())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Zoom level: \(zoomLabel)")
+            .buttonStyle(AppInteractionButtonStyle())
+            .accessibilityLabel("Zoom level")
+            .accessibilityValue(zoomLabel)
 
             Spacer()
 
             Button("Reset") {
                 setVisibleLength(fullLength, anchorToEnd: true)
             }
-            .font(Theme.Typography.caption)
-            .foregroundStyle(Theme.Colors.textSecondary)
-            .buttonStyle(.plain)
+            .font(Theme.Typography.footnoteStrong)
+            .foregroundStyle(Theme.Colors.accent)
+            .frame(minHeight: Theme.Layout.minimumTapTarget)
+            .buttonStyle(AppInteractionButtonStyle())
             .disabled(requestedZoomLength == nil)
             .accessibilityLabel("Reset zoom")
             .accessibilityHint("Show all data points")
@@ -333,8 +338,9 @@ private struct InteractiveChartRenderData {
         xDomain: ClosedRange<Date>,
         clampYToZero: Bool
     ) {
-        let filtered = points.filter { xDomain.contains($0.date) }
-        let visiblePoints = filtered.isEmpty ? points : filtered
+        // Keep empty zoom windows empty. Values outside the plot would misstate
+        // both the visual range and the VoiceOver summary.
+        let visiblePoints = points.filter { xDomain.contains($0.date) }
 
         var digest = Hasher()
         digest.combine(visiblePoints.count)
@@ -409,101 +415,155 @@ private struct InteractiveChartCanvas: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             Text(headerText)
-                .font(selectedPoint == nil ? Theme.Typography.caption : Theme.Typography.calloutStrong)
+                .font(Theme.Typography.footnoteStrong)
                 .foregroundStyle(selectedPoint == nil ? Theme.Colors.textSecondary : Theme.Colors.textPrimary)
-
-            Chart {
-                if areaFill {
-                    ForEach(data.renderedPoints) { point in
-                        AreaMark(
-                            x: .value("Date", point.date),
-                            yStart: .value("Baseline", data.yDomain.lowerBound),
-                            yEnd: .value("Value", point.value)
-                        )
-                        .foregroundStyle(color.opacity(0.18))
-                        .interpolationMethod(.monotone)
-                    }
-                }
-
-                ForEach(data.renderedPoints) { point in
-                    LineMark(
-                        x: .value("Date", point.date),
-                        y: .value("Value", point.value)
-                    )
-                    .foregroundStyle(color)
-                    .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                    .interpolationMethod(.monotone)
-                }
-
-                if showsAverageLine, let average = averageLineValue ?? data.averageValue {
-                    RuleMark(y: .value("Average", average))
-                        .foregroundStyle(color.opacity(0.4))
-                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 4]))
-                        .annotation(position: .top, alignment: .trailing, spacing: 4) {
-                            Text("avg \(valueText(average))")
-                                .font(Theme.Typography.caption2Bold)
-                                .foregroundStyle(Theme.Colors.textSecondary)
-                                .padding(.horizontal, Theme.Spacing.xs)
-                                .padding(.vertical, 2)
-                                .background(
-                                    Capsule().fill(Theme.Colors.surface.opacity(0.86))
-                                )
-                        }
-                }
-
-                if let selectedPoint {
-                    PointMark(
-                        x: .value("Date", selectedPoint.date),
-                        y: .value("Value", selectedPoint.value)
-                    )
-                    .foregroundStyle(color)
-                    .symbolSize(80)
-
-                    RuleMark(x: .value("Selected", selectedPoint.date))
-                        .foregroundStyle(color.opacity(0.35))
-                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                }
+                .contentTransition(.numericText())
+                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+            if data.visiblePoints.isEmpty {
+                Label("No readings in this window", systemImage: "calendar")
+                    .font(Theme.Typography.callout)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .frame(maxWidth: .infinity, minHeight: height)
+            } else {
+                trend
             }
-            .chartXScale(domain: data.xDomain)
-            .chartYScale(domain: data.yDomain)
-            .chartOverlay { proxy in
-                GeometryReader { geometry in
-                    Rectangle()
-                        .fill(Color.clear)
-                        .contentShape(Rectangle())
-                        .simultaneousGesture(
-                            DragGesture(minimumDistance: 0)
-                                .onChanged { value in
-                                    selectionClearTask?.cancel()
-                                    guard isPrimarilyHorizontalDrag(value.translation) else { return }
-                                    updateSelection(at: value.location, proxy: proxy, geometry: geometry)
-                                }
-                                .onEnded { value in
-                                    let tapped = isTapLike(value.translation)
-                                    guard tapped || isPrimarilyHorizontalDrag(value.translation) else { return }
-                                    if tapped {
-                                        updateSelection(at: value.location, proxy: proxy, geometry: geometry)
-                                    }
-                                    scheduleSelectionClear()
-                                }
-                        )
-                }
-            }
-            .frame(height: height)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Trend chart")
-            .accessibilityValue(accessibilitySummary)
         }
         .onDisappear {
             selectionClearTask?.cancel()
         }
     }
 
+    private var trend: some View {
+        Chart {
+            if areaFill {
+                ForEach(data.renderedPoints) { point in
+                    AreaMark(
+                        x: .value("Date", point.date),
+                        yStart: .value("Baseline", data.yDomain.lowerBound),
+                        yEnd: .value("Value", point.value)
+                    )
+                    .foregroundStyle(chartAreaGradient(color))
+                    .interpolationMethod(.monotone)
+                }
+            }
+
+            ForEach(data.renderedPoints) { point in
+                LineMark(
+                    x: .value("Date", point.date),
+                    y: .value("Value", point.value)
+                )
+                .foregroundStyle(color)
+                .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .interpolationMethod(.monotone)
+            }
+
+            if showsAverageLine, let average = averageLineValue ?? data.averageValue {
+                RuleMark(y: .value("Average", average))
+                    .foregroundStyle(color.opacity(0.4))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                    .annotation(position: .top, alignment: .trailing, spacing: 4) {
+                        Text("avg \(valueText(average))")
+                            .font(Theme.Typography.caption2Bold)
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .padding(.horizontal, Theme.Spacing.xs)
+                            .padding(.vertical, 2)
+                            .background(
+                                Capsule().fill(Theme.Colors.surface.opacity(0.86))
+                            )
+                    }
+            }
+
+            if let latest = data.renderedPoints.last, selectedPoint == nil {
+                PointMark(
+                    x: .value("Date", latest.date),
+                    y: .value("Value", latest.value)
+                )
+                .symbolSize(56)
+                .foregroundStyle(color)
+            }
+
+            if let selectedPoint {
+                PointMark(
+                    x: .value("Date", selectedPoint.date),
+                    y: .value("Value", selectedPoint.value)
+                )
+                .symbol { ChartFocusMarker(tint: color) }
+
+                RuleMark(x: .value("Selected", selectedPoint.date))
+                    .foregroundStyle(color.opacity(0.35))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+            }
+        }
+        .chartXScale(domain: data.xDomain, range: .plotDimension(padding: 6))
+        .chartYScale(domain: data.yDomain)
+        .chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: 3)) { _ in
+                AxisValueLabel()
+                    .font(Theme.Typography.caption2)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
+        }
+        .chartYAxis {
+            AxisMarks(position: .trailing, values: .automatic(desiredCount: 4)) { value in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.75, dash: [3, 4]))
+                    .foregroundStyle(Theme.Colors.rule)
+                AxisValueLabel {
+                    if let number = value.as(Double.self) {
+                        Text(valueText(number))
+                            .font(Theme.Typography.caption2)
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                    }
+                }
+            }
+        }
+        .chartOverlay { proxy in
+            GeometryReader { geometry in
+                Rectangle()
+                    .fill(Color.clear)
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                guard isPrimarilyHorizontalDrag(value.translation) else { return }
+                                selectionClearTask?.cancel()
+                                updateSelection(at: value.location, proxy: proxy, geometry: geometry)
+                            }
+                            .onEnded { value in
+                                let tapped = isTapLike(value.translation)
+                                guard tapped || isPrimarilyHorizontalDrag(value.translation) else { return }
+                                if tapped {
+                                    updateSelection(at: value.location, proxy: proxy, geometry: geometry)
+                                }
+                                scheduleSelectionClear()
+                            }
+                    )
+            }
+        }
+        .frame(height: height)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Trend chart")
+        .accessibilityValue(accessibilitySummary)
+        .accessibilityHint("Swipe up or down to inspect readings.")
+        .accessibilityAdjustableAction { direction in
+            selectionClearTask?.cancel()
+            let points = data.visiblePoints
+            guard !points.isEmpty else { return }
+            let index = points.firstIndex { $0.id == selectedPoint?.id }
+            switch direction {
+            case .increment:
+                selectedPoint = points[min((index ?? -1) + 1, points.count - 1)]
+            case .decrement:
+                selectedPoint = points[max((index ?? points.count) - 1, 0)]
+            @unknown default: break
+            }
+        }
+    }
+
     private var headerText: String {
         if let selectedPoint {
-            return "\(dateText(selectedPoint.date)) | \(valueText(selectedPoint.value))"
+            return "\(dateText(selectedPoint.date)) · \(valueText(selectedPoint.value))"
         }
-        return "\(dateText(data.xDomain.lowerBound)) - \(dateText(data.xDomain.upperBound))"
+        return "\(dateText(data.xDomain.lowerBound)) – \(dateText(data.xDomain.upperBound))"
     }
 
     private var accessibilitySummary: String {
@@ -596,7 +656,7 @@ enum HealthChartPointSampler {
         sampled(points, limit: limit, value: \.value)
     }
 
-    nonisolated private static func sampled<Point>(
+    nonisolated static func sampled<Point>(
         _ points: [Point],
         limit: Int,
         value: (Point) -> Double
@@ -608,6 +668,17 @@ enum HealthChartPointSampler {
         if limit == 2 { return [first, last] }
 
         let interior = points.dropFirst().dropLast()
+        if limit == 3 {
+            // Keep the point furthest from the line connecting the endpoints.
+            let origin = value(first)
+            let slope = (value(last) - origin) / Double(points.count - 1)
+            func deviation(at index: Int) -> Double {
+                abs(value(points[index]) - origin - Double(index) * slope)
+            }
+            if let peak = interior.indices.max(by: { deviation(at: $0) < deviation(at: $1) }) {
+                return [first, points[peak], last]
+            }
+        }
         let bucketCount = max(1, (limit - 2) / 2)
         let bucketSize = max(1, Int(ceil(Double(interior.count) / Double(bucketCount))))
         var sampled: [Point] = [first]

@@ -67,12 +67,13 @@ struct PersonalRecordsView: View {
                 )
             } else {
                 if !title.isEmpty {
-                    Text(title)
+                    Label(title, systemImage: "trophy.fill")
                         .font(Theme.Typography.sectionHeader2)
-                        .foregroundColor(Theme.Colors.textPrimary)
+                        .foregroundStyle(Theme.Colors.textPrimary, Theme.Colors.gold)
+                        .accessibilityAddTraits(.isHeader)
                 }
 
-                LazyVStack(spacing: Theme.Spacing.sm) {
+                VStack(spacing: Theme.Spacing.sm) {
                     ForEach(records) { record in
                         recordTile(record)
                     }
@@ -109,7 +110,7 @@ struct PersonalRecordsView: View {
                     VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                         recordLabel(record.title)
                         Text(record.value)
-                            .font(Theme.Typography.title3)
+                            .font(Theme.Typography.number)
                             .foregroundStyle(Theme.Colors.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
                             .monospacedDigit()
@@ -122,11 +123,11 @@ struct PersonalRecordsView: View {
                             .foregroundStyle(Theme.Colors.textTertiary)
                     }
                 } else {
-                    HStack(alignment: .top, spacing: Theme.Spacing.sm) {
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
                         VStack(alignment: .leading, spacing: 2) {
                             recordLabel(record.title)
                             Text(record.value)
-                                .font(Theme.Typography.title3)
+                                .font(Theme.Typography.number)
                                 .foregroundStyle(Theme.Colors.textPrimary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
@@ -148,15 +149,14 @@ struct PersonalRecordsView: View {
         .accessibilityIdentifier("personal-record-\(record.metric.rawValue)")
     }
 
-    /// The record's name beside a yellow 15 kg plate mark, the app's sign for a PR.
     private func recordLabel(_ title: String) -> some View {
         HStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: 1, style: .continuous)
+            Circle()
                 .fill(Theme.Colors.plateYellow)
-                .frame(width: 4, height: 13)
+                .frame(width: 9, height: 9)
                 .accessibilityHidden(true)
             Text(title)
-                .font(Theme.Typography.caption)
+                .font(Theme.Typography.captionStrong)
                 .foregroundStyle(Theme.Colors.textSecondary)
         }
     }
@@ -264,9 +264,8 @@ struct PersonalRecordsView: View {
         exerciseName: String,
         countLabel: String
     ) -> String {
-        let observedOn = observation.date.formatted(.dateTime.month(.abbreviated).day().year())
         if let weight = observation.weight, let reps = observation.reps {
-            return "\(ExerciseLoad.formatWeight(weight, exerciseName: exerciseName)) × \(reps), \(observedOn)"
+            return "\(ExerciseLoad.formatWeight(weight, exerciseName: exerciseName)) × \(reps)"
         }
         var parts: [String] = []
         if let distance = observation.distance {
@@ -278,7 +277,6 @@ struct PersonalRecordsView: View {
         if let reps = observation.reps {
             parts.append("\(reps) \(countLabel)")
         }
-        parts.append(observedOn)
         return parts.joined(separator: ", ")
     }
 }

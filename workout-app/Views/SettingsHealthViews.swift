@@ -205,25 +205,15 @@ struct HealthDataSettingsView: View {
                 .tint(Theme.Colors.accent)
             }
 
+            Divider()
+
             let statisticsLayout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(spacing: Theme.Spacing.sm))
-                : AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.md))
+                : AnyLayout(StatColumns())
             statisticsLayout {
-                overviewPill(
-                    label: "Workouts",
-                    value: "\(cacheSnapshot.workoutCount)",
-                    tint: Theme.Colors.error
-                )
-                overviewPill(
-                    label: "Daily records",
-                    value: "\(cacheSnapshot.dailyCount)",
-                    tint: Theme.Colors.accent
-                )
-                overviewPill(
-                    label: "Days covered",
-                    value: "\(cacheSnapshot.coverageCount)",
-                    tint: Theme.Colors.accentSecondary
-                )
+                DisplayStat(value: cacheSnapshot.workoutCount.formatted(), label: "Workouts")
+                DisplayStat(value: cacheSnapshot.dailyCount.formatted(), label: "Daily records")
+                DisplayStat(value: cacheSnapshot.coverageCount.formatted(), label: "Days covered")
             }
         }
         .padding(Theme.Spacing.lg)
@@ -265,23 +255,6 @@ struct HealthDataSettingsView: View {
             return "Health data cached from \(SettingsDateFormatters.mediumDate.string(from: earliest))"
         }
         return "No cached health data on this device"
-    }
-
-    private func overviewPill(label: String, value: String, tint: Color) -> some View {
-        VStack(spacing: 2) {
-            Text(value)
-                .font(Theme.Typography.bodyBold)
-                .foregroundStyle(tint)
-            Text(label)
-                .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.Colors.textTertiary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Theme.Spacing.sm)
-        .background(tint.opacity(0.06))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(value) \(label.lowercased())")
     }
 
     // MARK: - Sync Section
@@ -995,6 +968,7 @@ struct SleepSourceSettingsView: View {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                     SectionHeading(
                         title: "Sleep source",
+                        subtitle: "Auto uses the source with the most sleep each night. Choose a device to prioritize it.",
                         help: "One source is used per night to avoid counting duplicate sleep records. Auto picks the source with the most time asleep. "
                             + "A preferred source is used first. If it has no usable data or under 15 minutes of sleep, "
                             + "another source is used and identified in sleep details."
@@ -1090,17 +1064,20 @@ struct SleepSourceSettingsView: View {
 
                 Spacer(minLength: Theme.Spacing.xs)
 
-                if isSelected(key: key) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(Theme.Typography.subheadlineStrong)
-                        .foregroundStyle(Theme.Colors.accent)
-                }
+                Image(systemName: isSelected(key: key) ? "checkmark.circle.fill" : "circle")
+                    .font(Theme.Iconography.title3Strong)
+                    .foregroundStyle(isSelected(key: key) ? Theme.Colors.accent : Theme.Colors.textMuted)
             }
             .padding()
             .softCard(elevation: 1)
-            .opacity(isApplying ? 0.7 : 1)
+            .overlay {
+                if isSelected(key: key) {
+                    RoundedRectangle(cornerRadius: Theme.CornerRadius.xlarge, style: .continuous)
+                        .strokeBorder(Theme.Colors.accent, lineWidth: 1.5)
+                }
+            }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableCardButtonStyle())
         .disabled(isApplying)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)

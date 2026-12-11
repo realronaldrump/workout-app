@@ -2,7 +2,34 @@ import SwiftUI
 
 struct DailyHealthDetailView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    let day: DailyHealthData
+    @EnvironmentObject private var healthManager: HealthViewStore
+    @EnvironmentObject private var dateRangeContext: HealthDateRangeContext
+    @State private var selectedDate: Date?
+    private let initialDay: DailyHealthData
+
+    init(day: DailyHealthData) {
+        initialDay = day
+    }
+
+    private var day: DailyHealthData {
+        healthManager.dailySnapshot.day(on: selectedDate ?? initialDay.dayStart) ?? initialDay
+    }
+
+    /// Use the cached, ordered day index so browsing skips gaps in the log.
+    private var neighbours: (previous: Date?, next: Date?) {
+        let snapshot = healthManager.dailySnapshot
+        let interval = dateRangeContext.resolvedRange(earliest: snapshot.earliestDate)
+        let calendar = Calendar.current
+        let current = calendar.startOfDay(for: day.dayStart)
+        let start = calendar.startOfDay(for: interval.start)
+        let end = calendar.startOfDay(for: interval.end)
+        let previous = calendar.date(byAdding: .day, value: -1, to: current)
+        let next = calendar.date(byAdding: .day, value: 1, to: current)
+        return (
+            previous.flatMap { $0 >= start ? snapshot.days(in: start...$0).last?.dayStart : nil },
+            next.flatMap { $0 <= end ? snapshot.days(in: $0...end).first?.dayStart : nil }
+        )
+    }
 
     private var dayLead: String {
         if Calendar.current.isDateInToday(day.dayStart) { return "Today" }
@@ -64,22 +91,43 @@ struct DailyHealthDetailView: View {
                 .contentColumn()
             }
         }
-        .navigationTitle(dayTitle)
-        .navigationBarTitleDisplayMode(.inline)
+        .collapsingTitle(dayTitle)
         .accessibilityIdentifier("health-day-detail")
     }
 
     private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(dayLead)
-                .font(Theme.Typography.subheadlineStrong)
-                .foregroundStyle(Theme.Colors.textSecondary)
-            Text(dayTitle)
-                .font(Theme.Typography.screenTitle)
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .accessibilityAddTraits(.isHeader)
+        let adjacent = neighbours
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
+            : AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
+        return layout {
+            StatsPageHeader(eyebrow: dayLead, title: dayTitle, systemImage: "calendar")
+            if adjacent.previous != nil || adjacent.next != nil {
+                HStack(spacing: Theme.Spacing.sm) {
+                    dayButton(adjacent.previous, previous: true)
+                    dayButton(adjacent.next, previous: false)
+                }
+            }
         }
-        .accessibilityElement(children: .combine)
+    }
+
+    private func dayButton(_ date: Date?, previous: Bool) -> some View {
+        Button {
+            guard let date else { return }
+            selectedDate = date
+            Haptics.selection()
+        } label: {
+            Image(systemName: previous ? "chevron.backward" : "chevron.forward")
+                .font(Theme.Iconography.mediumStrong)
+                .foregroundStyle(Theme.Colors.accent)
+                .frame(width: Theme.Layout.minimumTapTarget, height: Theme.Layout.minimumTapTarget)
+                .background(Theme.Colors.panel, in: Circle())
+                .contentShape(.circle)
+        }
+        .buttonStyle(AppInteractionButtonStyle())
+        .disabled(date == nil)
+        .accessibilityLabel(previous ? "Previous recorded day" : "Next recorded day")
+        .accessibilityValue(date?.formatted(date: .abbreviated, time: .omitted) ?? "")
     }
 
     private var overviewSection: some View {
@@ -129,7 +177,14 @@ struct DailyHealthDetailView: View {
         let stageTotal = stages.reduce(0) { $0 + $1.duration }
 
         return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            SectionHeading(title: "Sleep")
+            SectionHeading(title: "Sleep") {
+                NavigationLink {
+                    HealthMetricDetailView(metric: .sleep)
+                } label: {
+                    TextLinkLabel(title: "See trend")
+                }
+                .buttonStyle(AppInteractionButtonStyle())
+            }
 
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(String(format: "%.1f", summary.totalHours))
@@ -171,6 +226,8 @@ struct DailyHealthDetailView: View {
 
             SleepSourceAttributionView(summary: summary)
         }
+        .padding(Theme.Spacing.lg)
+        .softCard()
     }
 
     private func formatDuration(_ duration: TimeInterval) -> String {
@@ -218,7 +275,11 @@ private struct DailyMetricRow: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.sm) {
-            TintMark(tint: metric.chartColor)
+            Image(systemName: metric.icon)
+                .font(Theme.Iconography.mediumStrong)
+                .foregroundStyle(metric.chartColor)
+                .frame(width: 24)
+                .accessibilityHidden(true)
             Text(metric.title)
                 .font(Theme.Typography.callout)
                 .foregroundStyle(Theme.Colors.textPrimary)
@@ -247,6 +308,7 @@ private struct DailyMetricRow: View {
                 .accessibilityHidden(true)
         }
         .ledgerRow(showsRule: showsRule, verticalPadding: Theme.Spacing.sm)
+        .frame(minHeight: Theme.Layout.minimumTapTarget)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }

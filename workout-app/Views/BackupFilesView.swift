@@ -9,8 +9,22 @@ struct BackupFilesView: View {
     @State private var isLoading = true
     @State private var isDeleting = false
     @State private var loadRevision = UUID()
+    @State private var search = ""
+
+    private var visibleSections: [BackupFileSection] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return sections }
+        return sections.compactMap { section in
+            if section.title.localizedStandardContains(query) { return section }
+            let files = section.files.filter {
+                $0.fileName.localizedStandardContains(query) || $0.detailText.localizedStandardContains(query)
+            }
+            return files.isEmpty ? nil : BackupFileSection(kind: section.kind, files: files)
+        }
+    }
 
     var body: some View {
+        let filtered = visibleSections
         ZStack {
             AdaptiveBackground()
             ScrollView {
@@ -31,8 +45,10 @@ struct BackupFilesView: View {
                             message: "Create a backup from Settings > Export."
                         )
                         .padding(.top, 50)
+                    } else if filtered.isEmpty {
+                        ContentUnavailableView.search(text: search)
                     } else {
-                        ForEach(sections) { section in
+                        ForEach(filtered) { section in
                             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                                 BackupFileSectionHeader(section: section)
 
@@ -49,13 +65,14 @@ struct BackupFilesView: View {
                         }
                     }
                 }
-                .padding()
+                .padding(Theme.Layout.screenGutter)
                 .contentColumn()
             }
             .refreshable { await loadFiles() }
         }
         .navigationTitle("Backup files")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(.large)
+        .searchable(text: $search, prompt: "File name, type or date")
         .task {
             await loadFiles()
         }
@@ -69,7 +86,7 @@ struct BackupFilesView: View {
                 }
             }
         } message: {
-            Text("Delete \(selectedFile?.lastPathComponent ?? "this file") and its local and iCloud copies? This cannot be undone. Your workouts in the app will remain.")
+            Text("Delete \(selectedFile?.lastPathComponent ?? "this file") and all local and iCloud copies? This is permanent. Your workouts will remain.")
         }
         .alert(
             "Could not delete file",
@@ -159,7 +176,10 @@ struct BackupFileRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack(spacing: Theme.Spacing.md) {
+            let actions = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
+                : AnyLayout(HStackLayout(spacing: Theme.Spacing.md))
+            actions {
                 ShareLink(item: file.url) {
                     Label("Share", systemImage: "square.and.arrow.up")
                         .font(Theme.Typography.captionBold)
@@ -168,7 +188,7 @@ struct BackupFileRow: View {
                 .tint(Theme.Colors.accent)
                 .accessibilityLabel("Share \(file.fileName)")
 
-                Spacer(minLength: 0)
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
 
                 Button(action: onDelete) {
                     Label("Delete", systemImage: "trash")
@@ -193,7 +213,9 @@ struct BackupFileSectionHeader: View {
     var body: some View {
         HStack(spacing: Theme.Spacing.sm) {
             Text(section.title)
-                .sectionHeaderStyle()
+                .font(Theme.Typography.cardHeader)
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .accessibilityAddTraits(.isHeader)
 
             Spacer()
 

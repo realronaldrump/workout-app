@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - Loading Card
 
 /// Displayed when initial data load is in progress.
-/// Uses shimmer skeleton placeholders that match the app's card layout.
+/// Shows the shape of the incoming content without inventing sample readings.
 struct LoadingCard: View {
     var body: some View {
         VStack(spacing: Theme.Spacing.lg) {
@@ -46,6 +46,7 @@ struct ErrorCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            IconTile(systemImage: "exclamationmark.triangle.fill", tint: Theme.Colors.warning, size: 44)
             Text("Workouts didn't load")
                 .font(Theme.Typography.sectionHeader2)
                 .foregroundColor(Theme.Colors.textPrimary)

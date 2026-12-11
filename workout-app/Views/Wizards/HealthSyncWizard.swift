@@ -33,17 +33,8 @@ struct HealthSyncWizard: View {
             ZStack {
                 AdaptiveBackground()
                 VStack {
-                    // Progress Indicator
-                    HStack(spacing: 8) {
-                        ForEach(0..<4) { index in
-                            Capsule()
-                                .fill(index <= step ? Theme.Colors.error : Theme.Colors.border) // Red/pink for Health
-                                .frame(height: 4)
-                                .animation(reduceMotion ? nil : Theme.Animation.spring, value: step)
-                        }
-                    }
-                    .padding(.horizontal, Theme.Spacing.xl)
-                    .padding(.top, Theme.Spacing.lg)
+                    DataSetupProgress(step: step, titles: ["Overview", "Permissions", "Sync", "Results"])
+                        .padding(.top, Theme.Spacing.lg)
 
                     stepContent
                         .id(step)
@@ -123,37 +114,27 @@ struct HealthSyncWizard: View {
     private var introStep: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(spacing: Theme.Spacing.xl) {
-                    Image(systemName: "heart.text.square.fill")
-                        .font(Theme.Iconography.wizardHero)
-                        .foregroundStyle(Theme.Colors.error)
-                        .padding()
-                        .background(
-                            Circle()
-                                .fill(Theme.Colors.error.opacity(0.12))
-                                .frame(width: 160, height: 160)
+                VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                    ScreenHeader(title: "Connect Apple Health", subtitle: "You choose which data the app can read.")
+                    VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                        DataSetupRow(
+                            icon: "heart.text.square",
+                            title: "Daily Health data",
+                            detail: workouts.isEmpty ? "Sync a year of daily readings once training starts." : "Sync the past year of daily readings."
                         )
-
-                    Text("Health sync")
-                        .font(Theme.Typography.title)
-                        .foregroundStyle(Theme.Colors.textPrimary)
-
-                    Text("Sync recent workouts and the past year of daily Health data.")
-                        .font(Theme.Typography.body)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                        .multilineTextAlignment(.center)
+                        Divider()
+                        DataSetupRow(icon: "dumbbell", title: "Recent workouts", detail: workoutPlan)
+                    }
+                    .padding(Theme.Spacing.lg)
+                    .softCard()
 
                     if skippedOlderWorkoutCount > 0 {
-                        Text(
-                            "Sync older workouts later from Settings > Health data."
-                        )
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(Theme.Colors.textTertiary)
-                        .multilineTextAlignment(.center)
+                        Text("Sync older workouts later under Health data in Settings.")
+                            .font(Theme.Typography.subheadline)
+                            .foregroundStyle(Theme.Colors.textSecondary)
                     }
                 }
-                .frame(maxWidth: .infinity)
-                .padding(Theme.Spacing.xl)
+                .padding(Theme.Layout.screenGutter)
             }
 
             primaryActionButton(title: "Next") {
@@ -164,13 +145,17 @@ struct HealthSyncWizard: View {
         }
     }
 
+    private var workoutPlan: String {
+        if workouts.isEmpty { return "Sync starts when you log or import a workout." }
+        if initialWorkoutTargets.isEmpty { return "Your recent workouts are up to date." }
+        return "\(SharedFormatters.count(initialWorkoutTargets.count, "workout")) ready to sync."
+    }
+
     private var authStep: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: Theme.Spacing.xl) {
-                    Image(systemName: "lock.shield.fill")
-                        .font(Theme.Iconography.wizard)
-                        .foregroundStyle(Theme.Colors.accent)
+                    IconTile(systemImage: "lock.shield.fill", tint: Theme.Colors.accent, size: 76)
 
                     Text("Read access")
                         .font(Theme.Typography.title2)
@@ -205,7 +190,7 @@ struct HealthSyncWizard: View {
                         .font(Theme.Typography.caption)
                 }
                 .progressViewStyle(.linear)
-                .tint(Theme.Colors.error)
+                .tint(Theme.Colors.accent)
                 .accessibilityValue("\(Int(healthManager.syncProgress * 100)) percent")
 
                 Text(syncSummaryText)
@@ -231,9 +216,7 @@ struct HealthSyncWizard: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: Theme.Spacing.xl) {
-                    Image(systemName: "checkmark.seal.fill")
-                        .font(Theme.Iconography.wizardHero)
-                        .foregroundStyle(Theme.Colors.success)
+                    IconTile(systemImage: "checkmark.seal.fill", tint: Theme.Colors.success, size: 76)
 
                     Text(workouts.isEmpty ? "Connected" : "Sync complete")
                         .font(Theme.Typography.title)
@@ -378,5 +361,58 @@ struct HealthSyncWizard: View {
             return
         }
         isPresented = false
+    }
+}
+
+/// Shared by the import and Health flows so the current step remains named at larger text sizes.
+struct DataSetupProgress: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let step: Int
+    let titles: [String]
+
+    var body: some View {
+        if titles.indices.contains(step) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                Text("\(step + 1) of \(titles.count) · \(titles[step])")
+                    .font(Theme.Typography.footnoteStrong)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                HStack(spacing: 5) {
+                    ForEach(titles.indices, id: \.self) { index in
+                        Capsule()
+                            .fill(index <= step ? Theme.Colors.accent : Theme.Colors.panelStrong)
+                            .frame(height: 4)
+                    }
+                }
+                .animation(reduceMotion ? nil : Theme.Animation.quick, value: step)
+                .accessibilityHidden(true)
+            }
+            .padding(.horizontal, Theme.Layout.screenGutter)
+            .contentColumn(maxWidth: 640)
+        }
+    }
+}
+
+struct DataSetupRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let icon: String
+    let title: String
+    let detail: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Theme.Spacing.md) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                IconTile(systemImage: icon, tint: Theme.Colors.accent)
+            }
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                Text(title)
+                    .font(Theme.Typography.headline)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                Text(detail)
+                    .font(Theme.Typography.subheadline)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }

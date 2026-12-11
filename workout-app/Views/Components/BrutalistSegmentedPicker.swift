@@ -4,6 +4,8 @@ import SwiftUI
 /// large text switch to the same labeled menu instead of squeezing or clipping.
 struct AppSegmentedPicker<SelectionValue: Hashable>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var selectionNamespace
     let title: String
     @Binding var selection: SelectionValue
     let options: [(label: String, value: SelectionValue)]
@@ -37,7 +39,13 @@ struct AppSegmentedPicker<SelectionValue: Hashable>: View {
                         .lineLimit(1)
                         .padding(.horizontal, Theme.Spacing.md)
                         .frame(minWidth: Theme.Layout.minimumTapTarget, minHeight: Theme.Layout.minimumTapTarget)
-                        .background(selected ? Theme.Colors.accent : .clear, in: Capsule())
+                        .background {
+                            if selected {
+                                Capsule()
+                                    .fill(Theme.accentGradient)
+                                    .matchedGeometryEffect(id: "option", in: selectionNamespace)
+                            }
+                        }
                         .contentShape(Capsule())
                 }
                 .buttonStyle(AppInteractionButtonStyle())
@@ -46,6 +54,7 @@ struct AppSegmentedPicker<SelectionValue: Hashable>: View {
         }
         .padding(3)
         .background(Theme.Colors.panelStrong, in: Capsule())
+        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: selection)
     }
 
     private var menu: some View {

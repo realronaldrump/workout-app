@@ -1,19 +1,4 @@
-import Charts
 import SwiftUI
-
-nonisolated struct HistoryRowMetrics: Hashable, Sendable {
-    let volume: Double
-    let exerciseCount: Int
-    let gymName: String?
-    let gymIsDeleted: Bool
-}
-
-nonisolated struct HistoryRowModel: Identifiable, Hashable, Sendable {
-    let workout: Workout
-    let metrics: HistoryRowMetrics
-
-    var id: UUID { workout.id }
-}
 
 nonisolated struct HistoryMonthSection: Identifiable, Hashable, Sendable {
     let id: Date
@@ -21,14 +6,10 @@ nonisolated struct HistoryMonthSection: Identifiable, Hashable, Sendable {
     let count: Int
     let volume: Double
     let delta: TrendDelta?
+    let durationMinutes: Int
     let rows: [HistoryRowModel]
-}
 
-nonisolated struct HistoryMonthChartPoint: Identifiable, Hashable, Sendable {
-    let monthStart: Date
-    let count: Int
-
-    var id: Date { monthStart }
+    var averageDurationMinutes: Double { Double(durationMinutes) / Double(max(1, count)) }
 }
 
 nonisolated struct HistoryDerivedState: Sendable {
@@ -36,7 +17,6 @@ nonisolated struct HistoryDerivedState: Sendable {
     let locationOptions: [HistoryLocationOption]
     let exerciseOptions: [HistoryExerciseOption]
     let locationBreakdown: [HistoryLocationBreakdownItem]
-    let monthlyChart: [HistoryMonthChartPoint]
     let filteredCount: Int
     let totalCount: Int
     let totalVolume: Double
@@ -49,7 +29,6 @@ nonisolated struct HistoryDerivedState: Sendable {
         locationOptions: [],
         exerciseOptions: [],
         locationBreakdown: [],
-        monthlyChart: [],
         filteredCount: 0,
         totalCount: 0,
         totalVolume: 0,
@@ -62,13 +41,6 @@ nonisolated struct HistoryDerivedState: Sendable {
 private nonisolated struct HistoryGymSnapshot: Hashable, Sendable {
     let name: String
     let address: String?
-}
-
-private nonisolated struct HistoryRowMetricsInput: Hashable, Sendable {
-    let workout: Workout
-    let resolver: ExerciseIdentityResolver
-    let gymID: UUID?
-    let gymName: String?
 }
 
 private nonisolated struct HistoryDerivedSnapshot: Sendable {
@@ -189,14 +161,14 @@ private nonisolated enum HistoryDerivedStateBuilder {
                 delta: olderVolume.flatMap {
                     TrendDelta(current: draft.volume, previous: $0, higherIsBetter: true)
                 },
+                durationMinutes: draft.rows.reduce(0) { $0 + $1.workout.estimatedDurationMinutes() },
                 rows: draft.rows
             )
         }
 
         let totalVolume = sections.reduce(0) { $0 + $1.volume }
-        let averageDuration = filtered.isEmpty
-            ? 0
-            : Double(filtered.reduce(0) { $0 + $1.estimatedDurationMinutes() }) / Double(filtered.count)
+        let totalMinutes = sections.reduce(0) { $0 + $1.durationMinutes }
+        let averageDuration = Double(totalMinutes) / Double(max(filtered.count, 1))
         let locationBreakdown = try buildLocationBreakdown(from: filtered, snapshot: snapshot)
 
         return HistoryDerivedState(
@@ -204,9 +176,6 @@ private nonisolated enum HistoryDerivedStateBuilder {
             locationOptions: locationOptions,
             exerciseOptions: exerciseOptions,
             locationBreakdown: locationBreakdown,
-            monthlyChart: sections.prefix(12).reversed().map {
-                HistoryMonthChartPoint(monthStart: $0.id, count: $0.count)
-            },
             filteredCount: filtered.count,
             totalCount: snapshot.workouts.count,
             totalVolume: totalVolume,
@@ -435,12 +404,11 @@ struct WorkoutHistoryView: View {
 
             ScrollView(showsIndicators: false) {
                 // Month headers pin while scrolling so a long history always shows where you are.
-                LazyVStack(alignment: .leading, spacing: Theme.Spacing.xl, pinnedViews: [.sectionHeaders]) {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                        header
-
-                        if derivedState.isReady && derivedState.totalCount > 0 {
+                LazyVStack(alignment: .leading, spacing: Theme.Spacing.md, pinnedViews: [.sectionHeaders]) {
+                    if derivedState.isReady && derivedState.totalCount > 0 {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                             filterChips
+                            if hasActiveFilters { resultHeader }
                         }
                     }
 
@@ -457,6 +425,18 @@ struct WorkoutHistoryView: View {
         .navigationTitle("History")
         .navigationBarTitleDisplayMode(.large)
         .toolbar(.visible, for: .navigationBar)
+        .toolbar {
+            if !derivedState.locationBreakdown.isEmpty {
+                AppToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        presentedSummarySheet = .locations
+                    } label: {
+                        Label("Workouts by location", systemImage: "map")
+                    }
+                    .accessibilityIdentifier("history-location-breakdown")
+                }
+            }
+        }
         .searchable(
             text: $searchText,
             placement: .navigationBarDrawer(displayMode: .always),
@@ -498,8 +478,11 @@ struct WorkoutHistoryView: View {
         .sheet(item: $presentedSummarySheet) { sheet in
             switch sheet {
             case .locations:
-                HistoryLocationBreakdownSheet(items: derivedState.locationBreakdown)
-                    .presentationDetents([.medium, .large])
+                HistoryLocationBreakdownSheet(items: locationBreakdown) { location in
+                    selectedLocations = [location]
+                    Haptics.selection()
+                }
+                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
             }
         }
@@ -534,43 +517,51 @@ struct WorkoutHistoryView: View {
         }
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(historySubtitle)
-                .font(Theme.Typography.subheadline)
-                .foregroundStyle(Theme.Colors.textSecondary)
-
-            if derivedState.isReady && hasActiveFilters {
-                let layout = dynamicTypeSize.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
-                    : AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
-                layout {
-                    let count = selectedOverviewSection?.count ?? derivedState.filteredCount
-                    Text("Showing \(count) of \(derivedState.totalCount) workouts")
-                        .font(Theme.Typography.subheadlineStrong)
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                        .accessibilityIdentifier("history-result-count")
-                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
-                    Button {
-                        clearFilters()
-                        Haptics.selection()
-                    } label: {
-                        TextLinkLabel(title: "Clear all", showsChevron: false)
-                            .underline()
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Clear search and all filters")
-                }
+    private var resultHeader: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
+            : AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
+        return layout {
+            let count = selectedOverviewSection?.count ?? derivedState.filteredCount
+            Text("Showing \(count) of \(derivedState.totalCount) workouts")
+                .font(Theme.Typography.subheadlineStrong)
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .accessibilityIdentifier("history-result-count")
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            Button {
+                clearFilters()
+                Haptics.selection()
+            } label: {
+                Label("Clear all", systemImage: "xmark.circle.fill")
+                    .font(Theme.Typography.subheadlineStrong)
+                    .foregroundStyle(Theme.Colors.accent)
+                    .frame(minHeight: Theme.Layout.minimumTapTarget)
             }
+            .buttonStyle(AppInteractionButtonStyle())
+            .accessibilityLabel("Clear search and all filters")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var historySubtitle: String {
-        let count = derivedState.isReady ? derivedState.totalCount : workouts.count
-        let workoutLabel = "\(count) workout" + (count == 1 ? "" : "s")
-        guard let date = derivedState.firstWorkoutDate else { return workoutLabel }
-        return "\(workoutLabel) since \(date.formatted(.dateTime.month(.wide).year()))."
+    private var locationBreakdown: [HistoryLocationBreakdownItem] {
+        guard let month = selectedOverviewSection else { return derivedState.locationBreakdown }
+        let rows = Dictionary(grouping: month.rows) { row in
+            annotationsManager.annotation(for: row.id)?.gymProfileId
+        }
+        return derivedState.locationBreakdown.compactMap { item in
+            let matches: [HistoryRowModel]
+            switch item.option.kind {
+            case .gym(let id): matches = rows[id] ?? []
+            case .unassigned: matches = rows[nil] ?? []
+            case .deleted: matches = month.rows.filter(\.metrics.gymIsDeleted)
+            }
+            guard let latest = matches.first else { return nil }
+            return HistoryLocationBreakdownItem(
+                option: item.option,
+                workoutCount: matches.count,
+                lastWorkoutDate: latest.workout.date
+            )
+        }
+        .sorted { $0.workoutCount > $1.workoutCount }
     }
 
     private var filterChips: some View {
@@ -643,7 +634,7 @@ struct WorkoutHistoryView: View {
                 isActive: isActive
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AppInteractionButtonStyle())
     }
 
     @ViewBuilder
@@ -679,10 +670,6 @@ struct WorkoutHistoryView: View {
         } else {
             overviewStrip
 
-            if let selectedOverviewSection {
-                selectedMonthContext(selectedOverviewSection)
-            }
-
             ForEach(displayedMonthSections) { section in
                 monthSection(section)
             }
@@ -690,38 +677,52 @@ struct WorkoutHistoryView: View {
     }
 
     private var overviewStrip: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             overviewSummary
-            overviewChart
+
+            if derivedState.monthSections.count > 1 || selectedOverviewMonth != nil {
+                Divider().overlay(Theme.Colors.rule)
+                HistoryMonthPicker(months: derivedState.monthSections, selection: $selectedOverviewMonth)
+            }
+            if !hasActiveFilters, let start = derivedState.firstWorkoutDate {
+                Text("Since \(start.formatted(.dateTime.month(.wide).year()))")
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
         }
+        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.vertical, Theme.Spacing.lg)
+        .softCard()
     }
 
     private var overviewSummary: some View {
+        let month = selectedOverviewSection
+        let count = month?.count ?? derivedState.filteredCount
+        let average = month?.averageDurationMinutes ?? derivedState.averageDurationMinutes
+        let volume = month?.volume ?? derivedState.totalVolume
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.md))
             : AnyLayout(StatColumns())
         return layout {
             historySummaryLink(
-                label: derivedState.filteredCount == 1 ? "workout" : "workouts",
-                value: "\(derivedState.filteredCount)",
+                label: count == 1 ? "workout" : "workouts",
+                value: count.formatted(),
                 kind: .sessions
             )
             historySummaryLink(
                 label: "avg length",
-                value: SharedFormatters.durationMinutes(derivedState.averageDurationMinutes),
+                value: SharedFormatters.durationMinutes(average),
                 kind: .averageDuration
             )
-            if derivedState.totalVolume > 0 {
+            if volume > 0 {
                 historySummaryLink(
                     label: "lbs lifted",
-                    value: SharedFormatters.volumeCompact(derivedState.totalVolume),
+                    value: SharedFormatters.volumeCompact(volume),
                     kind: .totalVolume
                 )
             }
         }
-        .padding(.vertical, Theme.Spacing.lg)
-        .padding(.horizontal, Theme.Spacing.md)
-        .softCard()
+        .animation(reduceMotion ? nil : Theme.Animation.quick, value: selectedOverviewMonth)
     }
 
     private func historySummaryLink(
@@ -733,8 +734,9 @@ struct WorkoutHistoryView: View {
             Haptics.selection()
             selectedMetric = WorkoutMetricDetailSelection(kind: kind)
         } label: {
-            DisplayStat(value: value, label: label)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            DisplayStat(value: value, label: label, tint: Theme.Colors.accent)
+                .contentTransition(.numericText())
+                .frame(maxWidth: .infinity, minHeight: Theme.Layout.minimumTapTarget, alignment: .leading)
                 .padding(.horizontal, Theme.Spacing.xs)
                 .contentShape(.rect)
         }
@@ -744,103 +746,13 @@ struct WorkoutHistoryView: View {
         .accessibilityIdentifier("history-summary-\(kind.rawValue)")
     }
 
-    private var overviewChart: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Workouts by month")
-                    .font(Theme.Typography.subheadlineStrong)
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                Spacer(minLength: Theme.Spacing.sm)
-                Text("Tap a month to focus it")
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.Colors.textTertiary)
-            }
-            Chart(derivedState.monthlyChart) { point in
-                BarMark(
-                    x: .value("Month", point.monthStart, unit: .month),
-                    y: .value("Workouts", point.count)
-                )
-                .foregroundStyle(
-                    selectedOverviewMonth == nil || isSelectedOverviewMonth(point.monthStart)
-                        ? Theme.Colors.textPrimary
-                        : Theme.Colors.decorativeSubtle
-                )
-                .cornerRadius(2)
-            }
-            .chartXSelection(value: $selectedOverviewMonth)
-            .chartXAxis {
-                AxisMarks(values: .stride(by: .month, count: 3)) { _ in
-                    AxisValueLabel(format: .dateTime.month(.abbreviated), centered: false)
-                        .font(Theme.Typography.caption2)
-                        .foregroundStyle(Theme.Colors.textTertiary)
-                }
-            }
-            .chartYAxis(.hidden)
-            .frame(height: 84)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Workouts per month for the current results")
-            .accessibilityValue(overviewChartAccessibilityValue)
-            .accessibilityHint("Swipe up or down to focus a month and its workouts.")
-            .accessibilityAdjustableAction(adjustOverviewMonth)
-        }
-    }
-
-    private func selectedMonthContext(_ section: HistoryMonthSection) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
-            Text("Showing \(section.title) only")
-                .font(Theme.Typography.subheadlineStrong)
-                .foregroundStyle(Theme.Colors.textPrimary)
-            Spacer(minLength: Theme.Spacing.sm)
-            Button {
-                selectedOverviewMonth = nil
-                Haptics.selection()
-            } label: {
-                TextLinkLabel(title: "All months", showsChevron: false)
-                    .underline()
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
     private var selectedOverviewSection: HistoryMonthSection? {
         guard let selectedOverviewMonth else { return nil }
-        return derivedState.monthSections.first {
-            Calendar.current.isDate($0.id, equalTo: selectedOverviewMonth, toGranularity: .month)
-        }
+        return derivedState.monthSections.first { $0.id == selectedOverviewMonth }
     }
 
     private var displayedMonthSections: [HistoryMonthSection] {
         selectedOverviewSection.map { [$0] } ?? derivedState.monthSections
-    }
-
-    private func isSelectedOverviewMonth(_ date: Date) -> Bool {
-        guard let selectedOverviewMonth else { return false }
-        return Calendar.current.isDate(date, equalTo: selectedOverviewMonth, toGranularity: .month)
-    }
-
-    private var overviewChartAccessibilityValue: String {
-        if let selectedOverviewSection {
-            return "\(selectedOverviewSection.title), \(selectedOverviewSection.count) workouts."
-        }
-        return "\(derivedState.filteredCount) workouts across \(derivedState.monthlyChart.count) months."
-    }
-
-    private func adjustOverviewMonth(_ direction: AccessibilityAdjustmentDirection) {
-        let months = derivedState.monthlyChart.map(\.monthStart)
-        guard !months.isEmpty else { return }
-        let currentIndex = selectedOverviewMonth.flatMap { selected in
-            months.firstIndex {
-                Calendar.current.isDate($0, equalTo: selected, toGranularity: .month)
-            }
-        }
-        switch direction {
-        case .increment:
-            selectedOverviewMonth = months[min((currentIndex ?? -1) + 1, months.count - 1)]
-        case .decrement:
-            selectedOverviewMonth = months[max((currentIndex ?? months.count) - 1, 0)]
-        @unknown default:
-            return
-        }
     }
 
     private func monthSection(_ section: HistoryMonthSection) -> some View {
@@ -851,7 +763,8 @@ struct WorkoutHistoryView: View {
                         workout: row.workout,
                         onDeleted: { loggedWorkoutDeleted($0) },
                         precomputedMetrics: row.metrics,
-                        showsRule: index > 0
+                        showsRule: index > 0,
+                        continuesTimeline: index + 1 < section.rows.count
                     )
                 }
             }
@@ -878,11 +791,10 @@ struct WorkoutHistoryView: View {
                     .padding(.horizontal, -Theme.Layout.screenGutter)
                     .overlay(alignment: .bottom) {
                         Rectangle()
-                            .fill(Theme.Colors.ink)
-                            .frame(height: 2)
+                            .fill(Theme.Colors.rule)
+                            .frame(height: 1)
                     }
             }
-            .padding(.bottom, -Theme.Spacing.md)
             .accessibilityAddTraits(.isHeader)
         }
     }
@@ -917,7 +829,7 @@ struct WorkoutHistoryView: View {
     }
 
     private var filteredWorkouts: [Workout] {
-        derivedState.monthSections.flatMap { section in
+        displayedMonthSections.flatMap { section in
             section.rows.map(\.workout)
         }
     }
@@ -1074,292 +986,5 @@ struct WorkoutHistoryView: View {
         let sanitized = selection.intersection(valid)
         if sanitized.isEmpty || sanitized.count == valid.count { return nil }
         return sanitized
-    }
-}
-
-private struct HistoryFilterChipLabel: View {
-    let title: String
-    let systemImage: String
-    let isActive: Bool
-    var showsChevron = false
-
-    var body: some View {
-        HStack(spacing: Theme.Spacing.xs) {
-            Text(title)
-                .lineLimit(1)
-            if showsChevron {
-                Image(systemName: "chevron.down")
-                    .font(Theme.Typography.microLabel)
-                    .accessibilityHidden(true)
-            }
-        }
-        .font(Theme.Typography.subheadlineStrong)
-        .foregroundStyle(isActive ? Theme.Colors.onAccent : Theme.Colors.textPrimary)
-        .padding(.horizontal, Theme.Spacing.md)
-        .frame(minHeight: 40)
-        .background(
-            Capsule(style: .continuous).fill(isActive ? Theme.Colors.accent : Color.clear)
-        )
-        .overlay(
-            Capsule(style: .continuous).strokeBorder(isActive ? Theme.Colors.accent : Theme.Colors.rule, lineWidth: 1.5)
-        )
-        .frame(minHeight: Theme.Layout.minimumTapTarget)
-        .contentShape(Capsule())
-        .accessibilityValue(isActive ? "Filter applied" : "All included")
-    }
-}
-
-struct WorkoutHistoryRow: View {
-    let workout: Workout
-    var onDeleted: ((LoggedWorkout) -> Void)?
-    let precomputedMetrics: HistoryRowMetrics?
-    var showsRule = true
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    @EnvironmentObject private var healthManager: HealthKitManager
-    @EnvironmentObject private var annotationsManager: WorkoutAnnotationsManager
-    @EnvironmentObject private var gymProfilesManager: GymProfilesManager
-    @EnvironmentObject private var sessionManager: WorkoutSessionManager
-    @EnvironmentObject private var dataManager: WorkoutDataManager
-    @EnvironmentObject private var logStore: WorkoutLogStore
-    @ObservedObject private var relationshipManager = ExerciseRelationshipManager.shared
-    @AppStorage("weightIncrement") private var weightIncrement = 2.5
-    @State private var showingDeleteAlert = false
-    @State private var plateCategory: PlateCategory?
-    @State private var fallbackMetrics: HistoryRowMetrics?
-    @State private var pendingRepeatWorkout: Workout?
-
-    init(
-        workout: Workout,
-        onDeleted: ((LoggedWorkout) -> Void)? = nil,
-        precomputedMetrics: HistoryRowMetrics? = nil,
-        showsRule: Bool = true
-    ) {
-        self.workout = workout
-        self.onDeleted = onDeleted
-        self.precomputedMetrics = precomputedMetrics
-        self.showsRule = showsRule
-        _fallbackMetrics = State(initialValue: precomputedMetrics)
-    }
-
-    private var metrics: HistoryRowMetrics? {
-        precomputedMetrics ?? fallbackMetrics
-    }
-
-    private var fallbackMetricsInput: HistoryRowMetricsInput {
-        let gymID = annotationsManager.annotation(for: workout.id)?.gymProfileId
-        return HistoryRowMetricsInput(
-            workout: workout,
-            resolver: relationshipManager.resolverSnapshot(),
-            gymID: gymID,
-            gymName: gymProfilesManager.gymName(for: gymID)
-        )
-    }
-
-    private var isLoggedWorkout: Bool {
-        dataManager.loggedWorkoutIds.contains(workout.id)
-    }
-
-    var body: some View {
-        let parts = SharedFormatters.workoutTitleParts(workout.name)
-        NavigationLink(destination: WorkoutDetailView(workout: workout)) {
-            let layout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
-                : AnyLayout(HStackLayout(alignment: .center, spacing: Theme.Spacing.md))
-            layout {
-                if !dynamicTypeSize.isAccessibilitySize {
-                    PlateMark(category: plateCategory ?? .fullBody, height: 30)
-                        .opacity(plateCategory == nil ? 0 : 1)
-                }
-                WorkoutDateBadge(date: workout.date)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(parts.title)
-                        .font(Theme.Typography.headline)
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    Text(placeLine(fallbackPlace: parts.place))
-                        .font(Theme.Typography.subheadline)
-                        .foregroundStyle(metrics?.gymIsDeleted == true ? Theme.Colors.warning : Theme.Colors.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    if let healthData = healthManager.getHealthData(for: workout.id) {
-                        HealthDataSummaryView(healthData: healthData)
-                            .padding(.top, 2)
-                    }
-                }
-
-                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: Theme.Spacing.xs) }
-
-                VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 1) {
-                    Text(SharedFormatters.durationMinutes(Double(workout.estimatedDurationMinutes())))
-                        .font(Theme.Typography.numberSmall)
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                    if let metrics, metrics.volume > 0 {
-                        Text(SharedFormatters.volumeWithUnit(metrics.volume))
-                            .font(Theme.Typography.caption)
-                            .foregroundStyle(Theme.Colors.textSecondary)
-                    }
-                }
-            }
-            .ledgerRow(showsRule: showsRule)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(accessibilityLabel)
-            .accessibilityHint(accessibilityHint)
-        }
-        .buttonStyle(PressableCardButtonStyle())
-        .accessibilityAction(named: "Repeat workout") {
-            repeatThisWorkout()
-        }
-        .accessibilityActions {
-            if isLoggedWorkout {
-                Button("Delete workout") {
-                    showingDeleteAlert = true
-                }
-            }
-        }
-        .contextMenu {
-            Button {
-                Haptics.selection()
-                repeatThisWorkout()
-            } label: {
-                Label("Repeat", systemImage: "arrow.counterclockwise")
-            }
-
-            if isLoggedWorkout {
-                Button(role: .destructive) {
-                    Haptics.selection()
-                    showingDeleteAlert = true
-                } label: {
-                    Label("Delete workout", systemImage: "trash")
-                }
-            }
-        }
-        .alert("Delete workout?", isPresented: $showingDeleteAlert) {
-            Button("Delete", role: .destructive) { deleteLoggedWorkout() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(onDeleted == nil
-                ? "This permanently deletes \(workout.name) from your history."
-                : "This deletes \(workout.name) from your history. You can undo right after.")
-        }
-        .alert(
-            "Replace active session?",
-            isPresented: repeatReplacementAlertBinding,
-            presenting: pendingRepeatWorkout
-        ) { workout in
-            Button("Cancel", role: .cancel) {
-                pendingRepeatWorkout = nil
-            }
-            Button("Replace", role: .destructive) {
-                pendingRepeatWorkout = nil
-                replaceActiveSessionAndRepeat(workout)
-            }
-        } message: { _ in
-            Text("This will discard your current in-progress session and repeat this workout.")
-        }
-        .task(id: workout.id) {
-            let names = Set(workout.exercises.map(\.name))
-            let assignments = Dictionary(uniqueKeysWithValues: names.map {
-                ($0, ExerciseMetadataManager.shared.resolvedAssignments(for: $0))
-            })
-            plateCategory = PlateCategory.classify(workout, assignments: assignments)
-        }
-        .task(id: fallbackMetricsInput) {
-            guard precomputedMetrics == nil else { return }
-            let input = fallbackMetricsInput
-            let summary = ExerciseAggregation.summary(
-                for: input.workout,
-                resolver: input.resolver
-            )
-            fallbackMetrics = HistoryRowMetrics(
-                volume: summary.volume,
-                exerciseCount: summary.exerciseCount,
-                gymName: input.gymName ?? (input.gymID == nil ? nil : "Deleted gym"),
-                gymIsDeleted: input.gymID != nil && input.gymName == nil
-            )
-        }
-    }
-
-    /// Where and when, then how much: "Aspen Glen Club, 6:09 PM, 6 exercises".
-    private func placeLine(fallbackPlace: String?) -> String {
-        var values: [String] = []
-        if let place = metrics?.gymName ?? fallbackPlace {
-            values.append(place)
-        }
-        values.append(workout.date.formatted(date: .omitted, time: .shortened))
-        if let metrics {
-            values.append(SharedFormatters.count(metrics.exerciseCount, "exercise"))
-        }
-        return values.joined(separator: ", ")
-    }
-
-    private var metricsLine: String {
-        var values = [
-            workout.date.formatted(date: .omitted, time: .shortened),
-            SharedFormatters.durationMinutes(Double(workout.estimatedDurationMinutes()))
-        ]
-        if let metrics {
-            values.append("\(metrics.exerciseCount) exercise" + (metrics.exerciseCount == 1 ? "" : "s"))
-            if metrics.volume > 0 {
-                values.append(SharedFormatters.volumeWithUnit(metrics.volume))
-            }
-        }
-        return values.joined(separator: ", ")
-    }
-
-    private var accessibilityLabel: String {
-        "\(workout.name), \(workout.date.formatted(date: .abbreviated, time: .shortened)), \(metricsLine)"
-    }
-
-    private var accessibilityHint: String {
-        "Opens workout details. Touch and hold for repeat and more actions."
-    }
-
-    private func repeatThisWorkout() {
-        let outcome = WorkoutRepeatHelper.repeatWorkout(
-            workout,
-            gymProfileId: annotationsManager.annotation(for: workout.id)?.gymProfileId,
-            weightIncrement: weightIncrement,
-            sessionManager: sessionManager,
-            dataManager: dataManager
-        )
-        if outcome == .requiresActiveSessionReplacement {
-            pendingRepeatWorkout = workout
-        }
-    }
-
-    private var repeatReplacementAlertBinding: Binding<Bool> {
-        Binding(
-            get: { pendingRepeatWorkout != nil },
-            set: { isPresented in
-                if !isPresented {
-                    pendingRepeatWorkout = nil
-                }
-            }
-        )
-    }
-
-    private func replaceActiveSessionAndRepeat(_ workout: Workout) {
-        Task { @MainActor in
-            await WorkoutRepeatHelper.replaceActiveSessionAndRepeat(
-                workout,
-                gymProfileId: annotationsManager.annotation(for: workout.id)?.gymProfileId,
-                weightIncrement: weightIncrement,
-                sessionManager: sessionManager,
-                dataManager: dataManager
-            )
-        }
-    }
-
-    private func deleteLoggedWorkout() {
-        Task { @MainActor in
-            guard let deletedWorkout = logStore.workout(id: workout.id) else { return }
-            await logStore.delete(id: workout.id)
-            await dataManager.setLoggedWorkoutsOffMain(logStore.workouts)
-            onDeleted?(deletedWorkout)
-            Haptics.notify(.success)
-        }
     }
 }

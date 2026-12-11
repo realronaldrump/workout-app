@@ -8,9 +8,9 @@ struct MuscleTagBadge: View {
         HStack(spacing: 5) {
             // Identity rides on the dot; the label stays in ink so light muscle
             // hues (shoulders, calves) never become unreadable text.
-            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                .fill(tag.tint)
-                .frame(width: 4, height: 12)
+            Circle()
+                .fill(tag.tint.gradient)
+                .frame(width: 8, height: 8)
                 .accessibilityHidden(true)
             Text(tag.displayName)
                 .font(Theme.Typography.caption2Bold)
@@ -23,11 +23,10 @@ struct MuscleTagBadge: View {
                     .accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
         .background(
-            RoundedRectangle(cornerRadius: Theme.CornerRadius.tag, style: .continuous)
-                .fill(Theme.Colors.panelStrong)
+            Capsule().fill(tag.tint.opacity(0.11))
         )
         .accessibilityLabel(
             role.map { "\(tag.displayName), \($0.displayName) muscle" } ?? tag.displayName

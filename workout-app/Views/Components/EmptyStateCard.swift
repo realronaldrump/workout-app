@@ -13,7 +13,7 @@ struct EmptyStateCard: View {
         title: String,
         message: String,
         icon: String? = nil,
-        tint: Color = Theme.Colors.textTertiary,
+        tint: Color = Theme.Colors.accent,
         elevation: CGFloat = 1
     ) {
         self.title = title
@@ -42,10 +42,7 @@ struct EmptyStateCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             if let icon {
-                Image(systemName: icon)
-                    .font(Theme.Iconography.title2)
-                    .foregroundStyle(tint)
-                    .accessibilityHidden(true)
+                IconTile(systemImage: icon, tint: tint, size: 44)
             }
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 Text(title)

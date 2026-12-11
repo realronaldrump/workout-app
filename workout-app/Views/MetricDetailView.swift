@@ -34,19 +34,9 @@ struct MetricDetailView: View {
         presentation.sortedWorkouts
     }
 
-    private var summaryGridColumns: [GridItem] {
-        if dynamicTypeSize.isAccessibilitySize {
-            return [GridItem(.flexible())]
-        }
-        return [
-            GridItem(.flexible(), spacing: Theme.Spacing.sm),
-            GridItem(.flexible(), spacing: Theme.Spacing.sm)
-        ]
-    }
-
     var body: some View {
         ZStack {
-            detailBackground
+            AdaptiveBackground()
 
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
@@ -65,12 +55,15 @@ struct MetricDetailView: View {
                         averageFrequencySection
                     }
                 }
-                .padding(.horizontal, Theme.Spacing.lg)
-                .padding(.vertical, Theme.Spacing.xl)
-                .frame(maxWidth: 920, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.horizontal, Theme.Layout.screenGutter)
+                .padding(.vertical, Theme.Spacing.lg)
+                .contentColumn()
             }
             .onAppear {
+                refreshPresentation()
+            }
+            .onChange(of: kind) { _, _ in
+                selectedValueDate = nil
                 refreshPresentation()
             }
             .onChange(of: workouts) { _, _ in
@@ -100,18 +93,18 @@ struct MetricDetailView: View {
         syncSelections(using: nextPresentation)
     }
 
-    private var detailBackground: some View {
-        // The shared background already carries the brand glow; stacking a second set
-        // of gradients here muddied the cards on top.
-        AdaptiveBackground()
-    }
-
     private var heroCard: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            HStack {
-                BrandBandLabel(text: title, systemImage: "chart.bar.xaxis")
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.md))
+            : AnyLayout(StatColumns(spacing: Theme.Spacing.sm))
+
+        return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            HStack(spacing: Theme.Spacing.sm) {
+                Label(summaryPeriod, systemImage: "calendar")
+                    .font(Theme.Typography.footnoteStrong)
+                    .foregroundStyle(Theme.Colors.accent)
+                Spacer(minLength: 0)
                 if let heroHelp {
-                    Spacer()
                     AppHelpButton(title: title, message: heroHelp)
                 }
             }
@@ -121,53 +114,54 @@ struct MetricDetailView: View {
                 .foregroundStyle(Theme.Colors.textPrimary)
                 .contentTransition(.numericText())
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.65)
+                .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.6)
                 .fixedSize(horizontal: false, vertical: true)
 
-            LazyVGrid(
-                columns: summaryGridColumns,
-                spacing: Theme.Spacing.sm
-            ) {
+            Divider()
+            layout {
                 switch kind {
                 case .sessions:
-                    HeroChip(title: "Sessions", value: "\(workouts.count)", tint: Theme.Colors.accent)
-                    HeroChip(title: "Active days", value: "\(uniqueWorkoutDayCount)", tint: Theme.Colors.success)
-                    HeroChip(title: "Usual time", value: preferredSessionWindow?.compactTitle ?? "--", tint: Theme.Colors.accentSecondary)
-                    HeroChip(title: "Longest break", value: longestSessionBreakLabel, tint: Theme.Colors.warning)
+                    if stackedSessionDayCount == 0 {
+                        DisplayStat(value: "\(workouts.count)", label: "Sessions")
+                    } else {
+                        DisplayStat(value: "\(uniqueWorkoutDayCount)", label: "Active days")
+                    }
+                    DisplayStat(value: preferredSessionWindow?.compactTitle ?? "–", label: "Usual time", valueFont: Theme.Typography.numberSmall)
+                    DisplayStat(value: longestSessionBreakLabel, label: "Longest break")
                 case .streak:
-                    HeroChip(title: "Current", value: "\(currentStreakRun?.workoutDayCount ?? 0)d", tint: Theme.Colors.accent)
-                    HeroChip(title: "Best", value: "\(streakRunsByLength.first?.workoutDayCount ?? 0)d", tint: Theme.Colors.success)
-                    HeroChip(title: "Streaks", value: "\(streakRuns.count)", tint: Theme.Colors.accentSecondary)
-                    HeroChip(title: "Break allowance", value: "\(max(0, intentionalRestDays))d", tint: Theme.Colors.warning)
+                    DisplayStat(value: "\(streakRunsByLength.first?.workoutDayCount ?? 0)", unit: "d", label: "Best")
+                    DisplayStat(value: "\(streakRuns.count)", label: "Streaks")
+                    DisplayStat(value: "\(max(0, intentionalRestDays))", unit: "d", label: "Rest allowance")
                 case .totalVolume:
-                    HeroChip(title: "Total", value: SharedFormatters.volumeCompact(totalVolume), tint: Theme.Colors.accent)
-                    HeroChip(title: "Avg / session", value: SharedFormatters.volumePrecise(avgVolumePerSession), tint: Theme.Colors.success)
-                    HeroChip(
-                        title: "Peak session",
-                        value: SharedFormatters.volumePrecise(peakVolumeSession.map { normalizedVolume(for: $0) } ?? 0),
-                        tint: Theme.Colors.accentSecondary
-                    )
-                    HeroChip(title: "Sessions", value: "\(workouts.count)", tint: Theme.Colors.warning)
+                    DisplayStat(value: SharedFormatters.volumePrecise(avgVolumePerSession), label: "Avg / session")
+                    DisplayStat(value: SharedFormatters.volumePrecise(peakVolumeSession.map { normalizedVolume(for: $0) } ?? 0), label: "Peak session")
+                    DisplayStat(value: "\(workouts.count)", label: "Sessions")
                 case .totalSets:
-                    HeroChip(title: "Total", value: "\(totalSetCount)", tint: Theme.Colors.accent)
-                    HeroChip(title: "Avg / session", value: formattedSetAverage, tint: Theme.Colors.success)
-                    HeroChip(title: "Peak session", value: "\(peakSetCount)", tint: Theme.Colors.accentTertiary)
-                    HeroChip(title: "Sessions", value: "\(workouts.count)", tint: Theme.Colors.warning)
+                    DisplayStat(value: formattedSetAverage, label: "Avg / session")
+                    DisplayStat(value: "\(peakSetCount)", label: "Peak session")
+                    DisplayStat(value: "\(workouts.count)", label: "Sessions")
                 case .averageDuration:
-                    HeroChip(title: "Average", value: formattedAverageDuration, tint: Theme.Colors.accent)
-                    HeroChip(title: "Shortest", value: formattedShortestDuration, tint: Theme.Colors.success)
-                    HeroChip(title: "Longest", value: formattedLongestDuration, tint: Theme.Colors.accentTertiary)
-                    HeroChip(title: "Sessions", value: "\(workouts.count)", tint: Theme.Colors.warning)
+                    DisplayStat(value: formattedShortestDuration, label: "Shortest")
+                    DisplayStat(value: formattedLongestDuration, label: "Longest")
+                    DisplayStat(value: "\(workouts.count)", label: "Sessions")
                 case .averageFrequency:
-                    HeroChip(title: "Average / week", value: formattedAverageFrequency, tint: Theme.Colors.accent)
-                    HeroChip(title: "Active weeks", value: "\(activeFrequencyWeekCount)", tint: Theme.Colors.success)
-                    HeroChip(title: "Peak week", value: "\(peakFrequencyWeekCount)", tint: Theme.Colors.accentTertiary)
-                    HeroChip(title: "Sessions", value: "\(workouts.count)", tint: Theme.Colors.warning)
+                    DisplayStat(value: "\(activeFrequencyWeekCount)", label: "Active weeks")
+                    DisplayStat(value: "\(peakFrequencyWeekCount)", label: "Peak week")
+                    DisplayStat(value: "\(workouts.count)", label: "Sessions")
                 }
             }
         }
         .padding(Theme.Spacing.lg)
-        .softCard(cornerRadius: Theme.CornerRadius.xlarge, elevation: 2)
+        .softCard(elevation: 2)
+    }
+
+    private var summaryPeriod: String {
+        if kind == .streak { return "All training days" }
+        guard let first = sortedWorkouts.last?.date, let last = sortedWorkouts.first?.date else { return title }
+        if sundayCalendar.isDate(first, inSameDayAs: last) {
+            return first.formatted(date: .abbreviated, time: .omitted)
+        }
+        return "\(first.formatted(date: .abbreviated, time: .omitted)) – \(last.formatted(date: .abbreviated, time: .omitted))"
     }
 
     private var sessionsSection: some View {
@@ -180,8 +174,6 @@ struct MetricDetailView: View {
 
             sessionsListCard
         }
-        .padding(Theme.Spacing.lg)
-        .softCard(elevation: 2)
     }
 
     private var sessionFlowCard: some View {
@@ -221,7 +213,7 @@ struct MetricDetailView: View {
                 }
             }
 
-            if sessionDisplayDays.count <= 7 {
+            if sessionDisplayDays.count <= 7 && !dynamicTypeSize.isAccessibilitySize {
                 HStack(spacing: Theme.Spacing.sm) {
                     ForEach(sessionDisplayDays) { day in
                         SessionDayTile(
@@ -256,7 +248,8 @@ struct MetricDetailView: View {
                                     Haptics.selection()
                                 }
                             )
-                            .frame(width: 74)
+                            .frame(minWidth: 74)
+                            .fixedSize(horizontal: dynamicTypeSize.isAccessibilitySize, vertical: true)
                         }
                     }
                     .padding(.vertical, 1)
@@ -399,8 +392,6 @@ struct MetricDetailView: View {
                 .softCard(cornerRadius: Theme.CornerRadius.medium, elevation: 1)
             }
         }
-        .padding(Theme.Spacing.lg)
-        .softCard(elevation: 2)
     }
 
     private var streakTimelineCard: some View {
@@ -413,14 +404,33 @@ struct MetricDetailView: View {
                 EmptyStateTile(message: "No streaks to chart yet.")
             } else {
                 let chartRuns = Array(streakRunsByRecency.prefix(12).reversed())
+                let selection = Binding<Date?>(
+                    get: { selectedStreakRun?.end },
+                    set: { date in
+                        guard let date, let run = chartRuns.min(by: {
+                            abs($0.end.timeIntervalSince(date)) < abs($1.end.timeIntervalSince(date))
+                        }) else { return }
+                        if selectedStreakRunId != run.id {
+                            selectedStreakRunId = run.id
+                            Haptics.selection()
+                        }
+                    }
+                )
                 Chart(chartRuns) { run in
                     BarMark(
                         x: .value("Run End", run.end),
                         y: .value("Length", run.workoutDayCount)
                     )
-                    .foregroundStyle(run.id == selectedStreakRun?.id ? Theme.successGradient : Theme.accentGradient)
+                    .foregroundStyle(Theme.accentGradient)
+                    .opacity(run.id == selectedStreakRun?.id ? 1 : 0.4)
                     .cornerRadius(5)
+                    if run.id == selectedStreakRun?.id {
+                        PointMark(x: .value("Run End", run.end), y: .value("Length", run.workoutDayCount))
+                            .symbol { ChartFocusMarker(tint: Theme.Colors.accent) }
+                    }
                 }
+                .chartXSelection(value: selection)
+                .chartYScale(range: .plotDimension(startPadding: 0, endPadding: 12))
                 .chartXAxis {
                     AxisMarks(values: .automatic(desiredCount: min(6, max(streakRunsByRecency.count, 1)))) { _ in
                         AxisValueLabel(format: .dateTime.month(.abbreviated).day())
@@ -447,7 +457,22 @@ struct MetricDetailView: View {
                 .frame(height: Theme.ChartHeight.standard)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Recent streak lengths")
-                .accessibilityValue("\(chartRuns.count) streaks. Longest \(chartRuns.map(\.workoutDayCount).max() ?? 0) days.")
+                .accessibilityValue(selectedStreakRun.map { "\($0.workoutDayCount) days, \(streakDateLabel($0))" } ?? "\(chartRuns.count) streaks")
+                .accessibilityAdjustableAction { direction in
+                    let index = chartRuns.firstIndex { $0.id == selectedStreakRunId }
+                    switch direction {
+                    case .increment:
+                        selection.wrappedValue = chartRuns[min((index ?? -1) + 1, chartRuns.count - 1)].end
+                    case .decrement:
+                        selection.wrappedValue = chartRuns[max((index ?? chartRuns.count) - 1, 0)].end
+                    @unknown default: break
+                    }
+                }
+                if let selectedStreakRun {
+                    Text("\(SharedFormatters.count(selectedStreakRun.workoutDayCount, "day")) · \(streakDateLabel(selectedStreakRun))")
+                        .font(Theme.Typography.footnoteStrong)
+                        .foregroundStyle(Theme.Colors.accent)
+                }
             }
         }
         .padding(Theme.Spacing.md)
@@ -466,8 +491,6 @@ struct MetricDetailView: View {
 
             topExercisesByVolumeCard
         }
-        .padding(Theme.Spacing.lg)
-        .softCard(elevation: 2)
     }
 
     private var volumeChartCard: some View {
@@ -479,59 +502,40 @@ struct MetricDetailView: View {
             if volumePoints.isEmpty {
                 EmptyStateTile(message: "Not enough volume data to chart yet.")
             } else {
-                Chart(volumePoints) { point in
-                    LineMark(
-                        x: .value("Date", point.date),
-                        y: .value("Volume", point.value)
-                    )
-                    .foregroundStyle(Theme.Colors.accent)
-                    .interpolationMethod(.monotone)
-
-                    AreaMark(
-                        x: .value("Date", point.date),
-                        y: .value("Volume", point.value)
-                    )
-                    .foregroundStyle(Theme.Colors.accent.opacity(0.16))
-                    .interpolationMethod(.monotone)
-
-                    if point.id == selectedVolumeWorkoutId {
-                        PointMark(
-                            x: .value("Date", point.date),
-                            y: .value("Volume", point.value)
-                        )
-                        .foregroundStyle(Theme.Colors.success)
-                        .symbolSize(90)
-                    }
-                }
-                .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: min(6, max(volumePoints.count, 1)))) { _ in
-                        AxisValueLabel(format: .dateTime.month(.abbreviated).day())
-                            .font(Theme.Typography.caption)
-                            .foregroundStyle(Theme.Colors.textTertiary)
-                    }
-                }
-                .chartYAxis {
-                    AxisMarks(position: .leading) { value in
-                        AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                            .foregroundStyle(Theme.Colors.border.opacity(0.45))
-                        AxisValueLabel {
-                            if let axisValue = value.as(Double.self) {
-                                Text(SharedFormatters.volumeCompact(axisValue))
-                            }
+                let selection = Binding<Date?>(
+                    get: { volumeWorkouts.first { $0.id == selectedVolumeWorkoutId }?.date },
+                    set: { date in
+                        guard let date else {
+                            selectedVolumeWorkoutId = nil
+                            return
                         }
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(Theme.Colors.textTertiary)
+                        let point = volumePoints.min {
+                            abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date))
+                        }
+                        if let point, case .workout(let id) = point.source, selectedVolumeWorkoutId != id {
+                            selectedVolumeWorkoutId = id
+                        }
                     }
-                }
-                .chartPlotStyle { plotArea in
-                    plotArea.clipped()
-                }
-                .frame(height: Theme.ChartHeight.expanded)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Volume trend")
-                .accessibilityValue(
-                    "\(volumePoints.count) sessions. Peak \(SharedFormatters.volumeCompact(volumePoints.map(\.value).max() ?? 0))."
                 )
+                SelectableMetricChart(
+                    points: volumePoints,
+                    style: .line,
+                    tint: Theme.Colors.accent,
+                    title: "Volume trend",
+                    valueText: SharedFormatters.volumeWithUnit,
+                    selectedDate: selection
+                )
+                if let focused = volumeWorkouts.first(where: { $0.id == selectedVolumeWorkoutId }) {
+                    NavigationLink(destination: WorkoutDetailView(workout: focused)) {
+                        MetricWorkoutRow(
+                            workout: focused,
+                            subtitle: SharedFormatters.volumeWithUnit(normalizedVolume(for: focused)),
+                            exerciseCount: exerciseCount(for: focused),
+                            highlight: true
+                        )
+                    }
+                    .buttonStyle(AppInteractionButtonStyle())
+                }
             }
         }
         .padding(Theme.Spacing.md)
@@ -657,11 +661,21 @@ struct MetricDetailView: View {
             sectionHeader(title: kind == .totalSets ? "Sets per workout" : "Workout duration")
 
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                SelectableMetricChart(
+                    points: workoutValueObservations,
+                    style: .bars,
+                    tint: Theme.Colors.accent,
+                    title: title,
+                    valueText: workoutValueText,
+                    selectedDate: $selectedValueDate
+                )
+
                 if let selectedValueObservation {
+                    let selectedDay = selectedValueObservation.date.formatted(date: .abbreviated, time: .omitted)
                     AnalysisTile(
                         role: .revealSource,
                         destination: "the source workout",
-                        accessibilityLabel: "\(workoutValueText(selectedValueObservation.value)), \(selectedValueObservation.date.formatted(date: .abbreviated, time: .omitted))",
+                        accessibilityLabel: "\(workoutValueText(selectedValueObservation.value)), \(selectedDay)",
                         action: { openValueSource(selectedValueObservation) },
                         content: {
                             HStack {
@@ -674,22 +688,13 @@ struct MetricDetailView: View {
                                         .foregroundStyle(Theme.Colors.textSecondary)
                                 }
                                 Spacer()
-                                Text(selectedValueObservation.date.formatted(date: .abbreviated, time: .omitted))
+                                Text(selectedDay)
                                     .font(Theme.Typography.caption)
                                     .foregroundStyle(Theme.Colors.textTertiary)
                             }
                         }
                     )
                 }
-
-                SelectableMetricChart(
-                    points: workoutValueObservations,
-                    style: .bars,
-                    tint: Theme.Colors.accent,
-                    title: title,
-                    valueText: workoutValueText,
-                    selectedDate: $selectedValueDate
-                )
             }
             .padding(Theme.Spacing.lg)
             .softCard(elevation: 1)
@@ -854,43 +859,11 @@ struct MetricDetailView: View {
     }
 
     private var workoutValueObservations: [MetricObservation] {
-        workouts
-            .sorted { $0.date < $1.date }
-            .compactMap { workout in
-                let value: Double
-                switch kind {
-                case .totalSets:
-                    value = Double(
-                        ExerciseAggregation.totalSets(
-                            for: workout,
-                            resolver: ExerciseIdentityResolver.current
-                        )
-                    )
-                case .averageDuration:
-                    value = Double(workout.estimatedDurationMinutes())
-                case .sessions, .streak, .totalVolume, .averageFrequency:
-                    return nil
-                }
-                guard value > 0 else { return nil }
-                return MetricObservation(
-                    id: "\(kind.rawValue)|\(workout.id.uuidString)",
-                    date: workout.date,
-                    value: value,
-                    source: .workout(workout.id),
-                    workoutName: workout.name
-                )
-            }
+        presentation.observations
     }
 
     private var topWorkoutValueObservations: [MetricObservation] {
-        Array(
-            workoutValueObservations
-                .sorted {
-                    if $0.value == $1.value { return $0.date > $1.date }
-                    return $0.value > $1.value
-                }
-                .prefix(10)
-        )
+        presentation.topObservations
     }
 
     private var selectedValueObservation: MetricObservation? {
@@ -946,7 +919,7 @@ struct MetricDetailView: View {
         case .streak:
             return "\(currentStreakRun?.workoutDayCount ?? 0) day streak"
         case .totalVolume:
-            return "\(SharedFormatters.volumeCompact(totalVolume))"
+            return SharedFormatters.volumeWithUnit(totalVolume)
         case .totalSets:
             return SharedFormatters.count(totalSetCount, "set")
         case .averageDuration:
@@ -1231,11 +1204,34 @@ struct MetricDetailView: View {
             volumeByWorkoutID[$0.id, default: 0] < volumeByWorkoutID[$1.id, default: 0]
         }
         let volumeWorkouts = sortedWorkouts.filter(\.hasVolume)
-        let volumePoints = volumeWorkouts
-            .sorted { $0.date < $1.date }
-            .map { workout in
-                VolumePoint(id: workout.id, date: workout.date, value: volumeByWorkoutID[workout.id, default: 0])
+        // Scrubbing should only look up a reading, never recompute set counts,
+        // workout durations, or the leaderboard for every pixel of a drag.
+        let observations: [MetricObservation] = sortedWorkouts.reversed().compactMap { workout in
+            let value: Double
+            switch kind {
+            case .totalSets:
+                value = Double(ExerciseAggregation.totalSets(for: workout, resolver: resolver))
+            case .averageDuration:
+                value = Double(workout.estimatedDurationMinutes())
+            case .totalVolume:
+                guard workout.hasVolume else { return nil }
+                value = volumeByWorkoutID[workout.id, default: 0]
+            case .sessions, .streak, .averageFrequency:
+                return nil
             }
+            guard value > 0 || kind == .totalVolume else { return nil }
+            return MetricObservation(
+                id: "\(kind.rawValue)|\(workout.id.uuidString)",
+                date: workout.date,
+                value: value,
+                source: .workout(workout.id),
+                workoutName: workout.name
+            )
+        }
+        let topObservations = observations.sorted {
+            if $0.value == $1.value { return $0.date > $1.date }
+            return $0.value > $1.value
+        }.prefix(10)
         let topVolumeWorkouts = volumeWorkouts
             .sorted { volumeByWorkoutID[$0.id, default: 0] > volumeByWorkoutID[$1.id, default: 0] }
             .prefix(6)
@@ -1277,7 +1273,8 @@ struct MetricDetailView: View {
             averageVolumePerSession: averageVolumePerSession,
             peakVolumeSession: peakVolumeSession,
             volumeWorkouts: volumeWorkouts,
-            volumePoints: volumePoints,
+            observations: observations,
+            topObservations: Array(topObservations),
             topVolumeWorkouts: topVolumeWorkouts,
             topExerciseTotals: topExerciseTotals
         )
@@ -1321,8 +1318,8 @@ struct MetricDetailView: View {
         return "\(start) - \(end)"
     }
 
-    private var volumePoints: [VolumePoint] {
-        presentation.volumePoints
+    private var volumePoints: [MetricObservation] {
+        presentation.observations
     }
 
     private var topVolumeWorkouts: [Workout] {
@@ -1420,7 +1417,8 @@ private struct MetricDetailPresentation {
     let averageVolumePerSession: Double
     let peakVolumeSession: Workout?
     let volumeWorkouts: [Workout]
-    let volumePoints: [VolumePoint]
+    let observations: [MetricObservation]
+    let topObservations: [MetricObservation]
     let topVolumeWorkouts: [Workout]
     let topExerciseTotals: [ExerciseVolumeTotal]
 
@@ -1448,7 +1446,8 @@ private struct MetricDetailPresentation {
         averageVolumePerSession: 0,
         peakVolumeSession: nil,
         volumeWorkouts: [],
-        volumePoints: [],
+        observations: [],
+        topObservations: [],
         topVolumeWorkouts: [],
         topExerciseTotals: []
     )
@@ -1501,7 +1500,7 @@ private struct CachedLongestStreaksSection: View {
                                     .font(Theme.Typography.caption)
                                     .foregroundColor(Theme.Colors.textTertiary)
                             }
-                            .padding(.vertical, 6)
+                            .frame(minHeight: Theme.Layout.minimumTapTarget)
                             .padding(.horizontal, Theme.Spacing.md)
                             .background(
                                 RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
@@ -1551,7 +1550,8 @@ private struct CachedLongestStreaksSection: View {
                             .foregroundColor(Theme.Colors.accent)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AppInteractionButtonStyle())
+                .frame(minHeight: Theme.Layout.minimumTapTarget)
             }
         }
     }
@@ -1580,33 +1580,6 @@ private struct CachedLongestStreaksSection: View {
         let start = run.start.formatted(Date.FormatStyle().month(.abbreviated).day().year())
         let end = run.end.formatted(Date.FormatStyle().month(.abbreviated).day().year())
         return "\(start) - \(end)"
-    }
-}
-
-private struct HeroChip: View {
-    let title: String
-    let value: String
-    let tint: Color
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(Theme.Typography.metricLabel)
-                .foregroundColor(Theme.Colors.textTertiary)
-
-            Text(value)
-                .font(Theme.Typography.monoSmall)
-                .foregroundColor(Theme.Colors.textPrimary)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.75)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, Theme.Spacing.sm)
-        .statChipChrome(tint: tint)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -1649,6 +1622,7 @@ private struct VolumeSessionChip: View {
             )
         }
         .buttonStyle(AppInteractionButtonStyle())
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -1657,9 +1631,13 @@ private struct MetricWorkoutRow: View {
     let subtitle: String
     let exerciseCount: Int
     var highlight: Bool = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.md) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
+            : AnyLayout(HStackLayout(spacing: Theme.Spacing.md))
+        layout {
             VStack(alignment: .leading, spacing: 3) {
                 Text(workout.name)
                     .font(Theme.Typography.bodyBold)
@@ -1669,9 +1647,9 @@ private struct MetricWorkoutRow: View {
                     .foregroundColor(Theme.Colors.textSecondary)
             }
 
-            Spacer()
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
 
-            VStack(alignment: .trailing, spacing: 3) {
+            VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 3) {
                 Text(workout.duration)
                     .font(Theme.Typography.captionBold)
                     .foregroundColor(Theme.Colors.textSecondary)
@@ -1680,20 +1658,17 @@ private struct MetricWorkoutRow: View {
                     .foregroundColor(Theme.Colors.textTertiary)
             }
 
-            Image(systemName: "chevron.right")
-                .font(Theme.Typography.captionBold)
-                .foregroundColor(Theme.Colors.textTertiary)
+            if !dynamicTypeSize.isAccessibilitySize {
+                Image(systemName: "chevron.right")
+                    .font(Theme.Iconography.small)
+                    .foregroundStyle(Theme.Colors.accent)
+                    .accessibilityHidden(true)
+            }
         }
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, Theme.Spacing.sm)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
-                .fill(highlight ? Theme.Colors.accent.opacity(0.1) : Theme.Colors.surfaceRaised)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
-                .strokeBorder(highlight ? Theme.Colors.accent.opacity(0.3) : Theme.Colors.border.opacity(0.35), lineWidth: 1)
-        )
+        .padding(.horizontal, highlight ? Theme.Spacing.sm : 0)
+        .ledgerRow(showsRule: !highlight, verticalPadding: Theme.Spacing.sm)
+        .background(Theme.Colors.accent.opacity(highlight ? 0.08 : 0), in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -1710,33 +1685,6 @@ private struct EmptyStateTile: View {
                 RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
                     .fill(Theme.Colors.surfaceRaised)
             )
-    }
-}
-
-private struct SessionInsightTile: View {
-    let label: String
-    let value: String
-    let tint: Color
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(Theme.Typography.metricLabel)
-                .foregroundColor(Theme.Colors.textTertiary)
-
-            Text(value)
-                .font(Theme.Typography.monoMedium)
-                .foregroundColor(Theme.Colors.textPrimary)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                .minimumScaleFactor(dynamicTypeSize.isAccessibilitySize ? 1 : 0.75)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, Theme.Spacing.sm)
-        .statChipChrome(tint: tint)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -1789,7 +1737,7 @@ private struct SessionDayTile: View {
                         .minimumScaleFactor(0.75)
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: isCompact ? 58 : 64)
+                .frame(minHeight: isCompact ? 58 : 64)
                 .background(
                     RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
                         .fill(fillStyle)
@@ -2021,12 +1969,6 @@ private struct SessionTimeWindowStat: Identifiable {
 
     var id: SessionTimeWindow { window }
     var hasSessions: Bool { sessions > 0 }
-}
-
-private struct VolumePoint: Identifiable {
-    let id: UUID
-    let date: Date
-    let value: Double
 }
 
 // swiftlint:enable type_body_length file_length

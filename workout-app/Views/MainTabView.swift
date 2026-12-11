@@ -257,8 +257,7 @@ struct MainTabView: View {
                 }
                 .tag(AppTab.more)
             }
-            // Titles sit on a flat band of ground rather than over faded content.
-            .scrollEdgeEffectStyle(.hard, for: .top)
+            .scrollEdgeEffectStyle(.soft, for: .top)
         }
         .environmentObject(dataManager)
         .environmentObject(logStore)

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ExerciseDetailView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let exerciseName: String
     @ObservedObject var dataManager: WorkoutDataManager
     @ObservedObject var annotationsManager: WorkoutAnnotationsManager
@@ -22,7 +23,7 @@ struct ExerciseDetailView: View {
     @State private var customProgressEndDate = Date()
     @State private var showingCustomProgressRangePicker = false
     @State private var didInitializeProgressRange = false
-    @State private var selectedVariantWorkout: Workout?
+    @State private var selectedSourceWorkout: Workout?
     @State private var scopedHistory: [(date: Date, sets: [WorkoutSet])] = []
     @State private var scopedHistorySessions: [ExerciseHistorySession] = []
     @State private var exerciseWorkouts: [Workout] = []
@@ -369,7 +370,7 @@ struct ExerciseDetailView: View {
                 )
             }
         }
-        .frame(height: Theme.ChartHeight.expanded)
+        .frame(minHeight: Theme.ChartHeight.expanded)
         .padding(Theme.Spacing.lg)
         .softCard(elevation: 2)
     }
@@ -730,11 +731,13 @@ struct ExerciseDetailView: View {
     }
 
     private var parentBreakdownCard: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        let tracks = sideBreakdowns
+        let peakVolume = tracks.map(\.volume).max() ?? 0
+        return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             SectionHeading(title: "Side breakdown", subtitle: sideBalanceSummary)
 
             VStack(spacing: 0) {
-                ForEach(Array(sideBreakdowns.enumerated()), id: \.element.id) { index, breakdown in
+                ForEach(Array(tracks.enumerated()), id: \.element.id) { index, breakdown in
                     HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(breakdown.label)
@@ -757,8 +760,13 @@ struct ExerciseDetailView: View {
                                 .foregroundStyle(Theme.Colors.textSecondary)
                         }
                     }
-                    .ledgerRow(showsRule: index < sideBreakdowns.count - 1)
+                    .ledgerRow(showsRule: index > 0)
                     .accessibilityElement(children: .combine)
+                    if peakVolume > 0 {
+                        ProgressView(value: max(0, breakdown.volume), total: peakVolume)
+                            .tint(Theme.Colors.accent)
+                            .accessibilityHidden(true)
+                    }
                 }
             }
 
@@ -978,7 +986,7 @@ struct ExerciseDetailView: View {
                             personalRecordsSection
                                 .statsSection(ExerciseDetailSection.records.rawValue, tracker: $sectionTracker)
 
-                            relationshipPanel
+                            if isVariantPage || showsAggregateBreakdown { relationshipPanel }
 
                             progressSection
                                 .statsSection(ExerciseDetailSection.progress.rawValue, tracker: $sectionTracker)
@@ -1007,6 +1015,8 @@ struct ExerciseDetailView: View {
                                 sessions: scopedHistorySessions
                             )
                             .statsSection(ExerciseDetailSection.sets.rawValue, tracker: $sectionTracker)
+
+                            if !isVariantPage && !showsAggregateBreakdown { relationshipPanel }
                         }
                     }
                     .padding(.horizontal, Theme.Layout.screenGutter)
@@ -1035,7 +1045,7 @@ struct ExerciseDetailView: View {
         }
         .collapsingTitle(exerciseName)
         .accessibilityIdentifier("exercise-detail-\(exerciseName)")
-        .navigationDestination(item: $selectedVariantWorkout) { workout in
+        .navigationDestination(item: $selectedSourceWorkout) { workout in
             WorkoutDetailView(workout: workout)
         }
         .sheet(isPresented: $showingQuickStart) {
@@ -1179,14 +1189,14 @@ struct ExerciseDetailView: View {
 
     private var headerSubtitle: String? {
         let dates = scopedHistory.map(\.date)
-        guard let latest = dates.max(), let earliest = dates.min() else {
+        guard let earliest = dates.min() else {
             return isLoadingExerciseDetail ? nil : "No sessions logged"
         }
         var sentence = SharedFormatters.count(dates.count, "session")
         if dates.count > 1 {
             sentence += " since \(earliest.formatted(.dateTime.month(.wide).year()))"
         }
-        return sentence + ". Last trained \(latest.formatted(.relative(presentation: .named)))."
+        return sentence
     }
 
     private var emptyHistoryState: some View {
@@ -1236,9 +1246,22 @@ struct ExerciseDetailView: View {
                 .scrollClipDisabled()
             }
 
-            // Location scopes every stat, record, chart, and set on this page, so it
-            // lives up here rather than inside the chart's controls.
-            locationMenu
+            let actions = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
+                : AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
+            actions {
+                locationMenu
+                if !scopedHistory.isEmpty {
+                    AppPillButton(title: "Start workout", systemImage: "play.fill", variant: .accent) {
+                        showingQuickStart = true
+                    }
+                    .accessibilityHint("Starts with \(exerciseName)")
+                }
+            }
+
+            if let latest = scopedHistorySessions.max(by: { $0.date < $1.date }) {
+                lastSessionLink(latest)
+            }
 
             if isDeletedScope {
                 Label("Deleted gym. Select a valid location.", systemImage: "exclamationmark.triangle.fill")
@@ -1247,6 +1270,46 @@ struct ExerciseDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func lastSessionLink(_ session: ExerciseHistorySession) -> some View {
+        let sets = session.sets
+        let summary = SharedFormatters.count(sets.count, "set")
+        let topWeight = ExerciseLoad.bestWeight(in: sets, exerciseName: exerciseName)
+        let showLoad = !isCardio && !showsAggregateBreakdown && topWeight > 0
+        return Button {
+            selectedSourceWorkout = dataManager.workouts.first { $0.id == session.workoutId }
+        } label: {
+            HStack(spacing: Theme.Spacing.sm) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Last session · \(session.date.formatted(date: .abbreviated, time: .omitted))")
+                        .font(Theme.Typography.captionStrong)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                    if showLoad {
+                        let title = ExerciseLoad.weightMetricTitle(for: exerciseName)
+                        let load = ExerciseLoad.formatWeight(topWeight, exerciseName: exerciseName)
+                        Text("\(summary) · \(title) \(load)")
+                            .font(Theme.Typography.headline)
+                    } else {
+                        Text(summary).font(Theme.Typography.headline)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(Theme.Iconography.mediumStrong)
+                    .foregroundStyle(Theme.Colors.accent)
+                    .accessibilityHidden(true)
+            }
+            .multilineTextAlignment(.leading)
+            .foregroundStyle(Theme.Colors.textPrimary)
+            .padding(Theme.Spacing.md)
+            .frame(maxWidth: .infinity, minHeight: Theme.Layout.minimumTapTarget, alignment: .leading)
+            .tintedSection(Theme.Colors.accent, cornerRadius: Theme.CornerRadius.large)
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressableCardButtonStyle())
+        .accessibilityHint("Opens the last workout with this exercise.")
+        .accessibilityIdentifier("exercise-last-session")
     }
 
     private var progressSection: some View {
@@ -1304,7 +1367,7 @@ struct ExerciseDetailView: View {
 
                     ForEach(exerciseContextPatterns) { pattern in
                         MetricTileButton(
-                            action: { selectedVariantWorkout = pattern.representativeWorkout },
+                            action: { selectedSourceWorkout = pattern.representativeWorkout },
                             content: {
                                 WorkoutVariantPatternCard(pattern: pattern, maxEvidence: 1)
                             }
@@ -1347,9 +1410,10 @@ struct ExerciseDetailView: View {
             Haptics.selection()
         } label: {
             HStack(spacing: Theme.Spacing.xs) {
-                Text("At")
-                    .font(Theme.Typography.subheadline)
-                    .foregroundColor(Theme.Colors.textSecondary)
+                Image(systemName: "mappin.and.ellipse")
+                    .font(Theme.Iconography.mediumStrong)
+                    .foregroundStyle(Theme.Colors.accent)
+                    .accessibilityHidden(true)
                 Text(locationLabel)
                     .font(Theme.Typography.subheadlineStrong)
                     .foregroundColor(isDeletedScope ? Theme.Colors.warning : Theme.Colors.textPrimary)
@@ -1359,9 +1423,8 @@ struct ExerciseDetailView: View {
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, Theme.Spacing.md)
-            .frame(minHeight: 40)
-            .overlay(Capsule(style: .continuous).strokeBorder(Theme.Colors.rule, lineWidth: 1.5))
             .frame(minHeight: Theme.Layout.minimumTapTarget)
+            .softCard(cornerRadius: 24)
             .contentShape(.rect)
         }
         .buttonStyle(AppInteractionButtonStyle())
@@ -1582,7 +1645,8 @@ private struct ExerciseRelationshipEditorSheet: View {
 
                                 if !exerciseSearchResults.isEmpty {
                                     VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                                        Text(exerciseSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Suggested matches" : "Existing exercises")
+                                        let hasSearch = !exerciseSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                        Text(hasSearch ? "Existing exercises" : "Suggested matches")
                                             .font(Theme.Typography.metricLabel)
                                             .foregroundStyle(Theme.Colors.textTertiary)
 

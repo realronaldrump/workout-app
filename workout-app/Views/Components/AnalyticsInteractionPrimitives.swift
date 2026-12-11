@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Interaction primitives for the analytics drill-down features.
-/// Presentation uses the flat panel and an ink outline for the selected tile.
+/// A focus action changes the current chart. Source and navigation actions open a new page.
 enum MetricInteractionRole: String, Hashable {
     case navigate
     case focus
@@ -45,25 +45,29 @@ struct AnalysisTile<Content: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 if showsAffordance {
-                    Image(systemName: role.affordanceSymbol)
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(Theme.Colors.textTertiary)
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : role.affordanceSymbol)
+                        .font(Theme.Iconography.mediumStrong)
+                        .foregroundStyle(tint ?? Theme.Colors.accent)
                         .accessibilityHidden(true)
                 }
             }
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(minHeight: Theme.Layout.minimumTapTarget)
+            .background {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill((tint ?? Theme.Colors.accent).opacity(isSelected ? 0.10 : 0))
+            }
+            .softCard(cornerRadius: radius, elevation: role == .focus ? 0 : 1)
+            .overlay {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .strokeBorder(tint ?? Theme.Colors.accent, lineWidth: 2)
+                }
+            }
             .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         }
         .buttonStyle(AppInteractionButtonStyle())
-        .softCard(cornerRadius: radius, elevation: 1)
-        .overlay {
-            if isSelected {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(Theme.Colors.ink, lineWidth: 2)
-            }
-        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel ?? destination)
         .accessibilityHint(accessibilityHint ?? role.defaultHint(destination: destination))

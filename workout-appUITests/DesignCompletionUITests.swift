@@ -108,6 +108,34 @@ final class DesignCompletionUITests: XCTestCase {
         capture("settings-after-sleep-source")
     }
 
+    func testWeeklyGoalOpensConsistency() {
+        app.launchEnvironment["WORKOUT_APP_INITIAL_TAB"] = "today"
+        app.launch()
+        tap(app.buttons["today-weekly-goal"])
+        let summary = app.descendants(matching: .any).matching(identifier: "consistency-summary").firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 8))
+    }
+
+    func testLoggedDayOpensWorkoutDetail() {
+        app.launchEnvironment["WORKOUT_APP_INITIAL_TAB"] = "today"
+        app.launch()
+        let day = app.buttons["today-logged-day"].firstMatch
+        XCTAssertTrue(day.waitForExistence(timeout: 10))
+        tap(day)
+        let detail = app.descendants(matching: .any).matching(identifier: "workout-detail").firstMatch
+        XCTAssertTrue(detail.waitForExistence(timeout: 8))
+    }
+
+    func testDirectoryShortcutThroughLastExerciseSession() {
+        app.launchEnvironment["WORKOUT_APP_INITIAL_TAB"] = "today"
+        app.launch()
+        tap(app.buttons["today-exercise-directory"])
+        tap(app.buttons["exercise-row-Bench Press"])
+        tap(app.buttons["exercise-last-session"])
+        let detail = app.descendants(matching: .any).matching(identifier: "workout-detail").firstMatch
+        XCTAssertTrue(detail.waitForExistence(timeout: 8))
+    }
+
     func testLogSetAndFinishWorkout() {
         app.launchEnvironment["WORKOUT_APP_INITIAL_TAB"] = "today"
         app.launch()

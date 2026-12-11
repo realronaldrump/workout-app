@@ -64,7 +64,7 @@ struct ExerciseMetricDetailView: View {
                         topAttempts
                     }
                 }
-                .padding(.horizontal, Theme.Spacing.md)
+                .padding(.horizontal, Theme.Layout.screenGutter)
                 .padding(.vertical, Theme.Spacing.lg)
                 .contentColumn()
             }
@@ -96,14 +96,15 @@ struct ExerciseMetricDetailView: View {
 
     private var hero: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(selection.focus == .recordHistory ? "Personal record" : metricTitle)
-                .sectionHeaderStyle()
-                .foregroundStyle(metricInk)
+            let isRecord = selection.focus == .recordHistory
+            Label(isRecord ? "Personal record" : metricTitle, systemImage: isRecord ? "trophy.fill" : "chart.line.uptrend.xyaxis")
+                .font(Theme.Typography.subheadlineStrong)
+                .foregroundStyle(isRecord ? Theme.Colors.gold : metricInk)
 
             Text(headlineValue.map(formatValue) ?? "—")
                 .font(Theme.Typography.metricLarge)
                 .foregroundStyle(Theme.Colors.textPrimary)
-                .lineLimit(1)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 .minimumScaleFactor(0.65)
                 .monospacedDigit()
 
@@ -118,7 +119,8 @@ struct ExerciseMetricDetailView: View {
             }
         }
         .padding(Theme.Spacing.lg)
-        .tintedSection(heroFill, cornerRadius: Theme.CornerRadius.large)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .softCard(elevation: 2)
     }
 
     private var rangePicker: some View {
@@ -186,22 +188,18 @@ struct ExerciseMetricDetailView: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             sectionHeader(title, subtitle: subtitle, help: help)
 
-                if let selected = selectedObservation(
-                    in: points,
-                    selectedDate: selectedDate.wrappedValue
-                ) {
-                    sourceCallout(selected)
-                }
+            SelectableMetricChart(
+                points: points,
+                style: presentation.style,
+                tint: presentation.tint,
+                title: title,
+                valueText: formatAxisValue,
+                selectedDate: selectedDate
+            )
 
-                SelectableMetricChart(
-                    points: points,
-                    style: presentation.style,
-                    tint: presentation.tint,
-                    title: title,
-                    valueText: formatAxisValue,
-                    selectedDate: selectedDate
-                )
-
+            if let selected = selectedObservation(in: points, selectedDate: selectedDate.wrappedValue) {
+                sourceCallout(selected)
+            }
         }
         .padding(Theme.Spacing.lg)
         .softCard(elevation: 1)
@@ -284,8 +282,10 @@ struct ExerciseMetricDetailView: View {
                 .minimumScaleFactor(0.7)
                 .monospacedDigit()
         }
-        .padding(Theme.Spacing.sm)
-        .softCard(elevation: 1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Theme.Spacing.md)
+        .softCard(cornerRadius: Theme.CornerRadius.large)
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
@@ -459,13 +459,7 @@ struct ExerciseMetricDetailView: View {
     }
 
     private func evidenceBadge(_ badge: String) -> some View {
-        Text(badge)
-            .font(Theme.Typography.metricLabel)
-            .foregroundStyle(
-                badge == "Matched"
-                    ? Theme.Colors.textSecondary
-                    : Theme.Colors.gold
-            )
+        TagLabel(text: badge, tint: badge == "Matched" ? Theme.Colors.textSecondary : Theme.Colors.gold)
     }
 
     private var emptyState: some View {
@@ -473,9 +467,13 @@ struct ExerciseMetricDetailView: View {
             Text("No data in this range")
                 .font(Theme.Typography.title3)
                 .foregroundStyle(Theme.Colors.textPrimary)
-            Text("Choose a longer range to see this metric.")
-                .font(Theme.Typography.body)
-                .foregroundStyle(Theme.Colors.textSecondary)
+            if selectedRange != .allTime {
+                AppPillButton(title: "Show all time", systemImage: "calendar") {
+                    selectedRange = .allTime
+                    selectedHistoryDate = nil
+                    selectedRecordDate = nil
+                }
+            }
         }
         .padding(Theme.Spacing.lg)
         .softCard(elevation: 1)
@@ -671,16 +669,6 @@ struct ExerciseMetricDetailView: View {
             return Theme.Colors.gold
         case .distance, .duration, .count:
             return Theme.Colors.accentSecondary
-        }
-    }
-
-    private var heroFill: Color {
-        switch selection.metric {
-        case .sessions, .maxLoad: return Theme.Colors.accentTint
-        case .setCount, .averageReps, .maxReps: return Theme.Colors.surfaceRaised
-        case .sessionVolume, .setVolume: return Theme.Colors.success
-        case .estimatedOneRepMax: return Theme.Colors.gold
-        case .distance, .duration, .count: return Theme.Colors.warmTint
         }
     }
 

@@ -35,12 +35,13 @@ struct LongestStreaksPreview: View {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Array(runs.prefix(maxCount).enumerated()), id: \.element.id) { index, run in
                         HStack(spacing: Theme.Spacing.sm) {
-                            Text("#\(index + 1)")
-                                .font(Theme.Typography.captionBold)
-                                .foregroundColor(Theme.Colors.textTertiary)
+                            Image(systemName: index == 0 ? "trophy.fill" : "medal.fill")
+                                .font(Theme.Iconography.medium)
+                                .foregroundStyle(index == 0 ? Theme.Colors.gold : Theme.Colors.textSecondary)
+                                .accessibilityLabel("Rank \(index + 1)")
 
-                            Text("\(run.workoutDayCount)d")
-                                .font(Theme.Typography.captionBold)
+                            Text(SharedFormatters.count(run.workoutDayCount, "day"))
+                                .font(Theme.Typography.headline)
                                 .foregroundColor(Theme.Colors.textPrimary)
 
                             Spacer()
@@ -61,7 +62,7 @@ struct LongestStreaksPreview: View {
             return run.start.formatted(Date.FormatStyle().month(.abbreviated).day())
         }
         let startStr = run.start.formatted(Date.FormatStyle().month(.abbreviated).day())
-        let endStr = run.end.formatted(Date.FormatStyle().month(.abbreviated).day())
+        let endStr = run.end.formatted(Date.FormatStyle().month(.abbreviated).day().year())
         return "\(startStr) - \(endStr)"
     }
 }

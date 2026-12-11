@@ -74,8 +74,11 @@ struct MultiSelectSheet<Item: Hashable & Identifiable>: View {
                                     }
                                 }
                                 .padding(.vertical, Theme.Spacing.xs)
+                                .frame(minHeight: Theme.Layout.minimumTapTarget)
+                                .contentShape(.rect)
                             }
                             .buttonStyle(PressableCardButtonStyle())
+                            .accessibilityElement(children: .combine)
                             .accessibilityAddTraits(localSelection.contains(item) ? .isSelected : [])
                             .loadedListRow()
                         }

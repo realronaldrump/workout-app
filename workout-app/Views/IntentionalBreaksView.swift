@@ -8,6 +8,7 @@ struct IntentionalBreaksView: View {
     @AppStorage("intentionalRestDays") private var intentionalRestDays: Int = 1
 
     @State private var editorDraft: BreakEditorDraft?
+    @State private var confirmingClear = false
 
     private var calendar: Calendar {
         Calendar.current
@@ -74,6 +75,15 @@ struct IntentionalBreaksView: View {
             }
         }
         .collapsingTitle("Planned breaks")
+        .confirmationDialog("Clear all saved breaks?", isPresented: $confirmingClear, titleVisibility: .visible) {
+            Button("Clear saved breaks", role: .destructive) {
+                intentionalBreaksManager.clearSavedBreaks()
+                Haptics.selection()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("These days will count toward streaks and weekly goals again.")
+        }
         .sheet(item: $editorDraft) { draft in
             BreakEditorSheet(
                 draft: draft,
@@ -104,7 +114,8 @@ struct IntentionalBreaksView: View {
                 eyebrow: "Training",
                 title: "Planned breaks",
                 subtitle: "Keep time off in your training history.",
-                help: "Saved breaks protect streaks and lower weekly goals. Logged workouts still count. Suggestions are gaps longer than your Rest days setting, with at least \(IntentionalBreaksAnalytics.minimumSuggestedBreakDays) days off."
+                help: "Saved breaks protect streaks and lower weekly goals. Logged workouts still count. "
+                    + "Suggestions are gaps longer than your Rest days setting, with at least \(IntentionalBreaksAnalytics.minimumSuggestedBreakDays) days off."
             )
             let layout = dynamicTypeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.md))
@@ -120,43 +131,34 @@ struct IntentionalBreaksView: View {
     }
 
     private var actionsSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Theme.Spacing.sm) {
-                    AppPillButton(title: "Add break", systemImage: "plus", variant: .accent) {
-                        editorDraft = .new(defaultDate: latestSelectableDate)
-                        Haptics.selection()
-                    }
-
-                    if !suggestions.isEmpty {
-                        AppPillButton(
-                            title: "Add \(suggestions.count) suggested",
-                            systemImage: "wand.and.stars",
-                            variant: .neutral
-                        ) {
-                            intentionalBreaksManager.addBreaks(suggestions.map { $0.asRange() })
-                            Haptics.selection()
-                        }
-                    }
-
-                    if dismissedSuggestionCount > 0 {
-                        AppPillButton(
-                            title: "Reset dismissed",
-                            systemImage: "arrow.counterclockwise",
-                            variant: .subtle
-                        ) {
-                            intentionalBreaksManager.resetDismissedSuggestions()
-                            Haptics.selection()
-                        }
-                    }
-                }
-            }
+        AppPrimaryButton(title: "Add break", systemImage: "calendar.badge.plus") {
+            editorDraft = .new(defaultDate: latestSelectableDate)
+            Haptics.selection()
         }
     }
 
     private var suggestedSection: some View {
         LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            sectionHeader(title: "Suggested breaks")
+            SectionHeading(title: "Suggested breaks") {
+                if !suggestions.isEmpty {
+                    Button {
+                        intentionalBreaksManager.addBreaks(suggestions.map { $0.asRange() })
+                        Haptics.selection()
+                    } label: {
+                        Label("Add all", systemImage: "plus")
+                            .font(Theme.Typography.subheadlineStrong)
+                            .foregroundStyle(Theme.Colors.accent)
+                            .frame(minHeight: Theme.Layout.minimumTapTarget)
+                    }
+                }
+            }
+
+            if dismissedSuggestionCount > 0 {
+                AppPillButton(title: "Reset dismissed", systemImage: "arrow.counterclockwise", variant: .subtle) {
+                    intentionalBreaksManager.resetDismissedSuggestions()
+                    Haptics.selection()
+                }
+            }
 
             if suggestions.isEmpty {
                 emptyCard(message: "No suggested breaks.")
@@ -204,9 +206,10 @@ struct IntentionalBreaksView: View {
             } else {
                 LazyVStack(spacing: Theme.Spacing.sm) {
                     ForEach(savedBreaks) { savedRange in
+                        let dates = dateRangeLabel(startDate: savedRange.startDate, endDate: savedRange.endDate)
                         IntentionalBreakSavedCard(
                             title: savedRange.displayName ?? "Unnamed break",
-                            subtitle: "\(dayCountLabel(savedRange.dayCount(calendar: calendar))), \(dateRangeLabel(startDate: savedRange.startDate, endDate: savedRange.endDate))",
+                            subtitle: "\(dayCountLabel(savedRange.dayCount(calendar: calendar))), \(dates)",
                             hasCustomName: savedRange.displayName != nil,
                             onEdit: {
                                 editorDraft = .edit(savedRange)
@@ -231,8 +234,7 @@ struct IntentionalBreaksView: View {
     private var clearSavedBreaksButton: some View {
         if !savedBreaks.isEmpty {
             AppPillButton(title: "Clear saved", systemImage: "trash", variant: .danger) {
-                intentionalBreaksManager.clearSavedBreaks()
-                Haptics.selection()
+                confirmingClear = true
             }
         }
     }
@@ -285,7 +287,7 @@ private struct IntentionalBreakSuggestionCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(countLabel)
                     .font(Theme.Typography.bodyBold)
-                    .foregroundColor(Theme.Colors.textPrimary)
+                    .foregroundColor(Theme.Colors.accent)
                 Text(subtitle)
                     .font(Theme.Typography.caption)
                     .foregroundColor(Theme.Colors.textSecondary)
@@ -457,19 +459,29 @@ private struct BreakEditorSheet: View {
                         .padding(Theme.Spacing.lg)
                         .softCard(elevation: 2)
 
-                        pickerCard(
-                            title: "Start",
-                            selection: $draftStartDate,
-                            range: earliestSelectableDate...latestSelectableDate
-                        )
+                        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                            let days = IntentionalBreakRange(startDate: draftStartDate, endDate: draftEndDate).dayCount()
+                            Label(SharedFormatters.count(days, "day"), systemImage: "calendar")
+                                .font(Theme.Typography.cardHeader)
+                                .foregroundStyle(Theme.Colors.accent)
+                            DatePicker("Start", selection: $draftStartDate,
+                                       in: min(earliestSelectableDate, latestSelectableDate)...latestSelectableDate,
+                                       displayedComponents: .date)
+                                .onChange(of: draftStartDate) { _, start in
+                                    if draftEndDate < start { draftEndDate = start }
+                                }
+                            Divider()
+                            DatePicker("End", selection: $draftEndDate,
+                                       in: min(draftStartDate, latestSelectableDate)...latestSelectableDate,
+                                       displayedComponents: .date)
+                        }
+                        .datePickerStyle(.compact)
+                        .font(Theme.Typography.headline)
+                        .tint(Theme.Colors.accent)
+                        .padding(Theme.Spacing.lg)
+                        .softCard()
 
-                        pickerCard(
-                            title: "End",
-                            selection: $draftEndDate,
-                            range: draftStartDate...latestSelectableDate
-                        )
-
-                        Button {
+                        AppPrimaryButton(title: draft.actionTitle, isEnabled: draftStartDate <= draftEndDate) {
                             let calendar = Calendar.current
                             onSave(
                                 draftName,
@@ -478,46 +490,22 @@ private struct BreakEditorSheet: View {
                             )
                             Haptics.selection()
                             dismiss()
-                        } label: {
-                            Text(draft.actionTitle)
-                                .font(Theme.Typography.headline)
-                                .foregroundStyle(Theme.Colors.onAccent)
-                                .frame(maxWidth: .infinity)
-                                .padding(Theme.Spacing.md)
-                                .background(Theme.accentGradient)
-                                .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.large, style: .continuous))
                         }
-                        .buttonStyle(.plain)
                     }
-                    .padding(Theme.Spacing.xl)
+                    .padding(Theme.Layout.screenGutter)
+                    .contentColumn(maxWidth: 640)
                 }
+                .scrollDismissesKeyboard(.interactively)
             }
             .navigationTitle(draft.navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                AppToolbarItem(placement: .cancellationAction) {
+                    AppToolbarButton(title: "Cancel", systemImage: "xmark", variant: .subtle) {
+                        dismiss()
+                    }
+                }
+            }
         }
-    }
-
-    private func pickerCard(
-        title: String,
-        selection: Binding<Date>,
-        range: ClosedRange<Date>
-    ) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(title)
-                .font(Theme.Typography.metricLabel)
-                .foregroundColor(Theme.Colors.textTertiary)
-
-            DatePicker(
-                title,
-                selection: selection,
-                in: range,
-                displayedComponents: .date
-            )
-            .datePickerStyle(.graphical)
-            .labelsHidden()
-            .tint(Theme.Colors.accent)
-        }
-        .padding(Theme.Spacing.lg)
-        .softCard(elevation: 2)
     }
 }

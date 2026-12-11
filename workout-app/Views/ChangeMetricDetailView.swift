@@ -12,6 +12,8 @@ struct ChangeMetricDetailView: View {
     @EnvironmentObject var gymProfilesManager: GymProfilesManager
     @State private var presentation: Presentation
     @State private var hasLoadedPresentation = false
+    @State private var inspectionDate: Date?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private enum WindowBucket: String {
         case previous
@@ -86,12 +88,9 @@ struct ChangeMetricDetailView: View {
         let typeComparisons: [SessionTypeComparison]
         let maxDailySessionCount: Int
         let chartPoints: [ChartPoint]
-        let previousChartPoints: [ChartPoint]
-        let currentChartPoints: [ChartPoint]
         let chartAccessibilityValue: String
         let topVolumeWorkouts: [SessionWorkoutPresentation]
         let topExercises: [ExerciseVolumePresentation]
-        let sessionsHeroHeadline: String
         let sessionsHeroNarrative: String
     }
 
@@ -131,7 +130,6 @@ struct ChangeMetricDetailView: View {
     private var topVolumeWorkouts: [SessionWorkoutPresentation] { presentation.topVolumeWorkouts }
     private var topExerciseTotals: [ExerciseVolumePresentation] { presentation.topExercises }
     private var chartPoints: [ChartPoint] { presentation.chartPoints }
-    private var sessionsHeroHeadline: String { presentation.sessionsHeroHeadline }
     private var sessionsHeroNarrative: String { presentation.sessionsHeroNarrative }
 
     private var windowCacheKey: WindowCacheKey {
@@ -156,14 +154,14 @@ struct ChangeMetricDetailView: View {
             AdaptiveBackground()
 
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: Theme.Spacing.xxl) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.section) {
                     if metric.title == "Sessions" {
                         sessionsDetailContent
                     } else {
                         defaultDetailContent
                     }
                 }
-                .padding(.vertical, Theme.Spacing.xxl)
+                .padding(.vertical, Theme.Spacing.lg)
                 .padding(.horizontal, Theme.Spacing.lg)
                 .contentColumn()
             }
@@ -187,6 +185,7 @@ struct ChangeMetricDetailView: View {
     }
 
     private func refreshCachedPresentation() {
+        inspectionDate = nil
         presentation = Self.makePresentation(metric: metric, window: window, workouts: workouts)
         hasLoadedPresentation = true
     }
@@ -210,59 +209,42 @@ struct ChangeMetricDetailView: View {
     }
 
     private var sessionsHeroSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-            HStack(alignment: .top, spacing: Theme.Spacing.md) {
-                VStack(alignment: .leading, spacing: 6) {
-                    BrandBandLabel(text: "vs last week", systemImage: "arrow.left.arrow.right")
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
+            : AnyLayout(HStackLayout(spacing: Theme.Spacing.md))
+        return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            Label(currentWindowTitle, systemImage: "calendar")
+                .font(Theme.Typography.footnoteStrong)
+                .foregroundStyle(Theme.Colors.accent)
 
-                    Text(sessionsHeroHeadline)
-                        .font(Theme.Typography.sectionHeader)
-                        .foregroundStyle(Theme.Colors.textPrimary)
-
-                    Text("\(previousSessionSummary.rangeLabel) vs \(currentSessionSummary.rangeLabel)")
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                }
-
-                Spacer(minLength: Theme.Spacing.md)
-
+            layout {
+                Text(SharedFormatters.count(Int(metric.current), "session"))
+                    .font(Theme.Typography.metricLarge)
+                    .minimumScaleFactor(0.65)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
                 SessionDeltaBadge(delta: Int(metric.delta), isPositive: metric.isPositive)
             }
 
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
-                Text(formatValue(metric.current))
-                    .font(Theme.Typography.metricLarge)
-                    .foregroundStyle(Theme.Colors.textPrimary)
+            Text(sessionsHeroNarrative)
+                .font(Theme.Typography.callout)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
 
-                Text("sessions")
-                    .font(Theme.Typography.title3)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-            }
-
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Theme.Spacing.md) {
-                    SessionWindowSummaryCard(summary: previousSessionSummary, tint: Theme.Colors.textTertiary)
-                    SessionWindowSummaryCard(summary: currentSessionSummary, tint: Theme.Colors.accent)
-                }
-
-                VStack(spacing: Theme.Spacing.md) {
-                    SessionWindowSummaryCard(summary: currentSessionSummary, tint: Theme.Colors.accent)
-                    SessionWindowSummaryCard(summary: previousSessionSummary, tint: Theme.Colors.textTertiary)
-                }
-            }
+            Divider()
+            SessionWindowSummaryCard(summary: currentSessionSummary, tint: Theme.Colors.accent)
+            Divider()
+            SessionWindowSummaryCard(summary: previousSessionSummary, tint: Theme.Colors.textSecondary)
         }
         .padding(Theme.Spacing.lg)
-        .softCard(cornerRadius: Theme.CornerRadius.xlarge, elevation: 2)
+        .softCard(elevation: 2)
     }
 
     private var sessionsMetricGridSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             sectionHeader(title: "Workout comparison")
 
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: Theme.Spacing.md)],
-                spacing: Theme.Spacing.md
-            ) {
+            VStack(spacing: 0) {
                 SessionMetricTile(
                     title: "Active days",
                     value: "\(currentSessionSummary.activeDays)",
@@ -272,7 +254,8 @@ struct ChangeMetricDetailView: View {
                         noun: "day"
                     ),
                     icon: "calendar",
-                    tint: Theme.Colors.accent
+                    tint: Theme.Colors.accent,
+                    showsRule: false
                 )
                 SessionMetricTile(
                     title: "Avg duration",
@@ -319,6 +302,8 @@ struct ChangeMetricDetailView: View {
                     tint: Theme.Colors.warning
                 )
             }
+            .padding(.horizontal, Theme.Spacing.md)
+            .softCard()
         }
     }
 
@@ -450,16 +435,18 @@ struct ChangeMetricDetailView: View {
     }
 
     private var headerSection: some View {
-        let tint = metric.isPositive ? Theme.Colors.success : Theme.Colors.warning
+        let tint = metric.delta == 0 ? Theme.Colors.textSecondary : (metric.isPositive ? Theme.Colors.success : Theme.Colors.warning)
 
         return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             HStack(alignment: .center, spacing: Theme.Spacing.sm) {
-                BrandBandLabel(text: metric.title, systemImage: "arrow.left.arrow.right")
+                Label(currentWindowTitle, systemImage: "calendar")
+                    .font(Theme.Typography.footnoteStrong)
+                    .foregroundStyle(Theme.Colors.accent)
 
                 Spacer(minLength: Theme.Spacing.sm)
 
                 HStack(spacing: 4) {
-                    Image(systemName: metric.isPositive ? "arrow.up.right" : "arrow.down.right")
+                    Image(systemName: metric.delta == 0 ? "arrow.right" : (metric.isPositive ? "arrow.up.right" : "arrow.down.right"))
                         .accessibilityHidden(true)
                     Text(percentLabel)
                 }
@@ -469,7 +456,7 @@ struct ChangeMetricDetailView: View {
                 .padding(.vertical, Theme.Spacing.xs)
                 .background(Capsule().fill(tint.opacity(Theme.Opacity.mediumFill)))
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(percentLabel) \(metric.isPositive ? "increase" : "decrease")")
+                .accessibilityLabel(metric.delta == 0 ? "No change" : "\(percentLabel) \(metric.isPositive ? "increase" : "decrease")")
             }
 
             Text(formatValue(metric.current))
@@ -483,7 +470,10 @@ struct ChangeMetricDetailView: View {
                 .font(Theme.Typography.caption)
                 .foregroundStyle(Theme.Colors.textSecondary)
 
-            HStack(spacing: Theme.Spacing.sm) {
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
+                : AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
+            layout {
                 changeChip(title: "Previous", value: formatValue(metric.previous), tint: Theme.Colors.textTertiary)
                 changeChip(title: "Change", value: deltaLabel, tint: tint)
             }
@@ -509,91 +499,126 @@ struct ChangeMetricDetailView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var chartSection: some View {
-        let points = chartPoints
-        let previousPoints = presentation.previousChartPoints
-        let currentPoints = presentation.currentChartPoints
+    private var inspectedPoint: ChartPoint? {
+        guard let inspectionDate else { return nil }
+        return chartPoints.min {
+            abs($0.date.timeIntervalSince(inspectionDate)) < abs($1.date.timeIntervalSince(inspectionDate))
+        }
+    }
 
+    private var chartSection: some View {
+        let selected = inspectedPoint
         return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             SectionHeading(title: "Trend", subtitle: windowLabel)
-
-            if points.isEmpty {
-                Text("Not enough data to chart.")
+            if chartPoints.isEmpty {
+                Text("No recorded workouts in either period.")
                     .font(Theme.Typography.body)
                     .foregroundStyle(Theme.Colors.textSecondary)
-                    .padding(Theme.Spacing.lg)
-                    .softCard(elevation: 1)
             } else {
-                Chart {
-                    if metric.title == "Sessions" {
-                        ForEach(points) { point in
-                            BarMark(
-                                x: .value("Date", point.date),
-                                y: .value("Count", point.value)
-                            )
-                            .foregroundStyle(point.window == .current ? Theme.Colors.accent : Theme.Colors.elevated)
-                            .cornerRadius(3)
-                        }
-                    } else {
-                        ForEach(previousPoints) { point in
-                            LineMark(
-                                x: .value("Date", point.date),
-                                y: .value("Value", point.value)
-                            )
-                            .foregroundStyle(Theme.Colors.textTertiary)
-                            .interpolationMethod(.monotone)
-
-                            PointMark(
-                                x: .value("Date", point.date),
-                                y: .value("Value", point.value)
-                            )
-                            .foregroundStyle(Theme.Colors.textTertiary)
-                        }
-
-                        ForEach(currentPoints) { point in
-                            LineMark(
-                                x: .value("Date", point.date),
-                                y: .value("Value", point.value)
-                            )
-                            .foregroundStyle(Theme.Colors.accent)
-                            .interpolationMethod(.monotone)
-
-                            PointMark(
-                                x: .value("Date", point.date),
-                                y: .value("Value", point.value)
-                            )
-                            .foregroundStyle(Theme.Colors.accent)
-                        }
+                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        legendPill(title: previousWindowTitle, tint: Theme.Colors.textSecondary)
+                        legendPill(title: currentWindowTitle, tint: Theme.Colors.accent)
                     }
-
-                    RuleMark(x: .value("Current start", window.current.start))
-                        .foregroundStyle(Theme.Colors.textTertiary.opacity(0.4))
-                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                }
-                .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                        AxisValueLabel(format: .dateTime.month().day())
-                    }
-                }
-                .chartYAxis {
-                    AxisMarks { value in
-                        AxisGridLine()
-                        AxisValueLabel {
-                            if let axisValue = value.as(Double.self) {
-                                Text(axisLabel(axisValue))
+                    comparisonChart(selected)
+                    HStack {
+                        if let selected {
+                            Text(readout(for: selected))
+                                .contentTransition(.numericText())
+                            Spacer(minLength: 0)
+                            Button {
+                                inspectionDate = nil
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(Theme.Iconography.title3)
+                                    .frame(width: Theme.Layout.minimumTapTarget, height: Theme.Layout.minimumTapTarget)
+                                    .contentShape(.rect)
                             }
+                            .accessibilityLabel("Clear selection")
+                        } else {
+                            Text("Tap a session to inspect its value.")
                         }
                     }
+                    .font(Theme.Typography.footnoteStrong)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .frame(minHeight: Theme.Layout.minimumTapTarget)
                 }
-                .chartPlotStyle { plotArea in
-                    plotArea.clipped()
+                .padding(Theme.Spacing.md)
+                .softCard()
+            }
+        }
+    }
+
+    private func readout(for point: ChartPoint) -> String {
+        "\(point.date.formatted(date: .abbreviated, time: .shortened)) · \(formatValue(point.value))"
+    }
+
+    private func comparisonChart(_ selected: ChartPoint?) -> some View {
+        Chart {
+            ForEach(chartPoints) { point in
+                let current = point.window == .current
+                let color = current ? Theme.Colors.accent : Theme.Colors.textSecondary
+                LineMark(
+                    x: .value("Date", point.date),
+                    y: .value("Value", point.value),
+                    series: .value("Period", point.window.rawValue)
+                )
+                .foregroundStyle(color)
+                .lineStyle(StrokeStyle(lineWidth: current ? 2.5 : 1.75, lineCap: .round, dash: current ? [] : [4, 4]))
+                .interpolationMethod(.monotone)
+                PointMark(x: .value("Date", point.date), y: .value("Value", point.value))
+                    .foregroundStyle(color)
+                    .symbolSize(current ? 32 : 22)
+            }
+
+            RuleMark(x: .value("Current start", window.current.start))
+                .foregroundStyle(Theme.Colors.rule)
+                .lineStyle(StrokeStyle(lineWidth: 1))
+
+            if let selected {
+                RuleMark(x: .value("Selected", selected.date))
+                    .foregroundStyle(Theme.Colors.accent.opacity(0.65))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                PointMark(x: .value("Selected", selected.date), y: .value("Value", selected.value))
+                    .symbol { ChartFocusMarker(tint: Theme.Colors.accent) }
+            }
+        }
+        .chartXScale(range: .plotDimension(padding: 8))
+        .chartYScale(range: .plotDimension(padding: 8))
+        .chartXSelection(value: $inspectionDate)
+        .chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: dynamicTypeSize.isAccessibilitySize ? 2 : 4)) { _ in
+                AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                    .font(Theme.Typography.caption2)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
+        }
+        .chartYAxis {
+            AxisMarks(values: .automatic(desiredCount: 4)) { value in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.75, dash: [3, 4]))
+                    .foregroundStyle(Theme.Colors.rule)
+                AxisValueLabel {
+                    if let number = value.as(Double.self) {
+                        Text(axisLabel(number))
+                            .font(Theme.Typography.caption2)
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                    }
                 }
-                .frame(height: Theme.ChartHeight.expanded)
-                .padding(Theme.Spacing.lg)
-                .softCard(elevation: 2)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(metric.title) trend")
-                .accessibilityValue(presentation.chartAccessibilityValue)
+            }
+        }
+        .frame(height: Theme.ChartHeight.standard)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(metric.title) trend")
+        .accessibilityValue(selected.map(readout) ?? presentation.chartAccessibilityValue)
+        .accessibilityAdjustableAction { direction in
+            guard !chartPoints.isEmpty else { return }
+            let index = chartPoints.firstIndex { $0.id == selected?.id }
+            switch direction {
+            case .increment:
+                inspectionDate = chartPoints[min((index ?? -1) + 1, chartPoints.count - 1)].date
+            case .decrement:
+                inspectionDate = chartPoints[max((index ?? chartPoints.count) - 1, 0)].date
+            @unknown default: break
             }
         }
     }
@@ -735,14 +760,16 @@ struct ChangeMetricDetailView: View {
         case "Sessions":
             return "\(sign)\(Int(metric.delta))"
         case "Total Volume":
-            return "\(sign)\(SharedFormatters.volumePrecise(abs(metric.delta)))"
+            let prefix = metric.delta > 0 ? "+" : (metric.delta < 0 ? "−" : "")
+            return "\(prefix)\(SharedFormatters.volumeWithUnit(abs(metric.delta)))"
         default:
             return "\(sign)\(String(format: "%.1f", metric.delta))"
         }
     }
 
     private var percentLabel: String {
-        "\(String(format: "%.0f", metric.percentChange))%"
+        guard metric.previous != 0 else { return metric.current == 0 ? "0%" : "New" }
+        return "\(String(format: "%.0f", abs(metric.percentChange)))%"
     }
 
     private func formatValue(_ value: Double) -> String {
@@ -750,7 +777,7 @@ struct ChangeMetricDetailView: View {
         case "Sessions":
             return "\(Int(value))"
         case "Total Volume":
-            return SharedFormatters.volumePrecise(value)
+            return SharedFormatters.volumeWithUnit(value)
         default:
             return String(format: "%.1f", value)
         }
@@ -797,8 +824,6 @@ struct ChangeMetricDetailView: View {
             typeComparisons: [],
             maxDailySessionCount: 1,
             chartPoints: [],
-            previousChartPoints: [],
-            currentChartPoints: [],
             chartAccessibilityValue: chartAccessibilityValue(
                 metricTitle: metric.title,
                 previousPoints: [],
@@ -806,7 +831,6 @@ struct ChangeMetricDetailView: View {
             ),
             topVolumeWorkouts: [],
             topExercises: [],
-            sessionsHeroHeadline: heroHeadline(for: metric),
             sessionsHeroNarrative: heroNarrative(
                 for: metric,
                 current: currentSummary,
@@ -898,12 +922,9 @@ struct ChangeMetricDetailView: View {
             typeComparisons: typeComparisons,
             maxDailySessionCount: maxDailySessionCount,
             chartPoints: chartPoints,
-            previousChartPoints: previousChartPoints,
-            currentChartPoints: currentChartPoints,
             chartAccessibilityValue: accessibilityValue,
             topVolumeWorkouts: topVolumeWorkouts,
             topExercises: topExercises,
-            sessionsHeroHeadline: heroHeadline(for: metric),
             sessionsHeroNarrative: heroNarrative(
                 for: metric,
                 current: currentSummary,
@@ -1096,12 +1117,6 @@ struct ChangeMetricDetailView: View {
         return "Current peak \(axisLabel(currentPeak, metricTitle: metricTitle)). Previous peak \(axisLabel(previousPeak, metricTitle: metricTitle))."
     }
 
-    private static func heroHeadline(for metric: ChangeMetric) -> String {
-        if metric.delta > 0 { return "More workouts." }
-        if metric.delta < 0 { return "Fewer workouts." }
-        return "Same workout count."
-    }
-
     private static func heroNarrative(
         for metric: ChangeMetric,
         current: SessionWindowSummary,
@@ -1172,7 +1187,7 @@ struct ChangeMetricDetailView: View {
     private func countDeltaFootnote(current: Int, previous: Int, noun: String) -> String {
         let delta = current - previous
         if delta == 0 {
-            return "Flat vs last week"
+            return "Unchanged"
         }
         let signed = delta > 0 ? "+\(delta)" : "\(delta)"
         let suffix = abs(delta) == 1 ? noun : "\(noun)s"
@@ -1186,7 +1201,7 @@ struct ChangeMetricDetailView: View {
     ) -> String {
         let delta = current - previous
         if abs(delta) < 0.05 {
-            return "Flat vs last week"
+            return "Unchanged"
         }
         let comparison = formatter(previous)
         let prefix = delta > 0 ? "+" : "-"
@@ -1261,9 +1276,11 @@ private struct SessionDeltaBadge: View {
             Text(title)
                 .font(Theme.Typography.monoMedium)
                 .foregroundStyle(tint)
-            Text(delta == 0 ? "vs last week" : "sessions")
-                .font(Theme.Typography.metricLabel)
-                .foregroundStyle(Theme.Colors.textSecondary)
+            if delta != 0 {
+                Text(abs(delta) == 1 ? "session" : "sessions")
+                    .font(Theme.Typography.metricLabel)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
         }
         .padding(.horizontal, Theme.Spacing.md)
         .padding(.vertical, Theme.Spacing.sm)
@@ -1282,60 +1299,43 @@ private struct SessionWindowSummaryCard: View {
     let summary: ChangeMetricDetailView.SessionWindowSummary
     let tint: Color
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(summary.title)
-                        .font(Theme.Typography.captionBold)
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                    Text(summary.rangeLabel)
-                        .font(Theme.Typography.caption2)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                }
-                Spacer(minLength: Theme.Spacing.sm)
-                Text("\(summary.sessionCount)")
-                    .font(Theme.Typography.monoMedium)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm))
+        return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            layout {
+                Text(summary.title)
+                    .font(Theme.Typography.headline)
                     .foregroundStyle(tint)
-            }
-
-            HStack(spacing: Theme.Spacing.md) {
-                summaryMetric(label: "Days", value: "\(summary.activeDays)")
-                summaryMetric(label: "Avg", value: summary.averageDurationMinutes > 0 ? SharedFormatters.durationMinutes(summary.averageDurationMinutes) : "--")
-                summaryMetric(label: "Top", value: summary.topWorkoutName ?? "--")
-            }
-
-            if let busiestDayLabel = summary.busiestDayLabel {
-                Text("Busiest: \(busiestDayLabel)")
+                Text(summary.rangeLabel)
                     .font(Theme.Typography.caption)
                     .foregroundStyle(Theme.Colors.textSecondary)
-                    .lineLimit(1)
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                Text(SharedFormatters.count(summary.sessionCount, "session"))
+                    .font(Theme.Typography.calloutStrong)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+            }
+            if summary.sessionCount > 0 {
+                Text(summaryLine)
+                    .font(Theme.Typography.footnote)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(Theme.Spacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
-                .fill(Theme.Colors.surface.opacity(0.88))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
-                .strokeBorder(tint.opacity(0.22), lineWidth: 1)
-        )
+        .accessibilityElement(children: .combine)
     }
 
-    private func summaryMetric(label: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label)
-                .font(Theme.Typography.metricLabel)
-                .foregroundStyle(Theme.Colors.textTertiary)
-            Text(value)
-                .font(Theme.Typography.captionBold)
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+    private var summaryLine: String {
+        var parts = [SharedFormatters.count(summary.activeDays, "active day")]
+        if summary.averageDurationMinutes > 0 {
+            parts.append("\(SharedFormatters.durationMinutes(summary.averageDurationMinutes)) avg")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        if let name = summary.topWorkoutName { parts.append("Most frequent · \(name)") }
+        if let busiestDayLabel = summary.busiestDayLabel { parts.append("Busiest on \(busiestDayLabel)") }
+        return parts.joined(separator: "  ·  ")
     }
 }
 
@@ -1346,32 +1346,36 @@ private struct SessionMetricTile: View {
     let icon: String
     let tint: Color
 
+    var showsRule = true
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
+            : AnyLayout(HStackLayout(spacing: Theme.Spacing.md))
+        return layout {
             Image(systemName: icon)
-                .font(Theme.Iconography.title3Strong)
+                .font(Theme.Iconography.mediumStrong)
                 .foregroundStyle(tint)
-
+                .frame(width: 32, height: 32)
+                .background(tint.opacity(Theme.Opacity.subtleFill), in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(Theme.Typography.calloutStrong)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                Text(footnote)
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
             Text(value)
-                .font(Theme.Typography.metric)
+                .font(Theme.Typography.numberSmall)
                 .foregroundStyle(Theme.Colors.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-
-            Text(title)
-                .font(Theme.Typography.metricLabel)
-                .foregroundStyle(Theme.Colors.textSecondary)
-
-            Text(footnote)
-                .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Theme.Spacing.lg)
-        .padding(.vertical, Theme.Spacing.md)
-        .frame(minHeight: 138, alignment: .topLeading)
-        .statChipChrome(tint: tint, cornerRadius: Theme.CornerRadius.large)
+        .ledgerRow(showsRule: showsRule)
         .accessibilityElement(children: .combine)
     }
 }
@@ -1428,8 +1432,7 @@ private struct SessionRhythmComparisonRow: View {
 
                 Capsule()
                     .fill(tint)
-                    .frame(width: max(10, geometry.size.width * fraction))
-                    .opacity(value == 0 ? 0.18 : 1)
+                    .frame(width: geometry.size.width * fraction)
             }
         }
         .frame(height: 10)

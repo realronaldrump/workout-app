@@ -67,13 +67,8 @@ private enum ThemeDisplayWeight {
     }
 }
 
-/// Theme system for Big Beautiful Workout App.
-///
-/// The working surface is monochrome (ink on concrete, chalk on rubber) and flat:
-/// no drop shadows, gradients, or glows. Color is reserved for meaning: bumper-plate
-/// colors mark training categories, metric hues mark Health data, and green/red/yellow
-/// carry better, worse, and personal records. Big Shoulders Display sets every number
-/// and title at poster scale; Barlow carries the interface.
+/// Cobalt marks an action or selection. Category, health and record colors
+/// stay independent of the interaction color.
 enum Theme {
 
     // MARK: - Colors
@@ -88,42 +83,43 @@ enum Theme {
             })
         }
 
-        // Ground and surfaces: concrete (light) / rubber floor (dark).
-        static let ground          = adaptive(light: 0xE8E8E3, dark: 0x161719)
-        static let panel           = adaptive(light: 0xF5F5F1, dark: 0x212226)
+        // Cool paper and midnight surfaces.
+        static let ground          = adaptive(light: 0xF3F6FB, dark: 0x0C1019)
+        static let panel           = adaptive(light: 0xFFFFFF, dark: 0x171D2A)
         /// Inset step inside a panel: input wells, nested tiles, tracks.
-        static let panelInset      = adaptive(light: 0xECECE7, dark: 0x2A2B2F)
+        static let panelInset      = adaptive(light: 0xEBEFF6, dark: 0x202838)
         /// Strongest neutral step: unselected segments, empty plate slots, pressed rows.
-        static let panelStrong     = adaptive(light: 0xDCDCD6, dark: 0x2E2F34)
-        static let rule            = adaptive(light: 0xCFCFC9, dark: 0x34353A)
+        static let panelStrong     = adaptive(light: 0xE0E7F2, dark: 0x293447)
+        static let rule            = adaptive(light: 0xD4DDEB, dark: 0x303C50)
 
         static let background      = ground
         static let surface         = panel
-        static let elevated        = adaptive(light: 0xFBFBF8, dark: 0x26272B)
+        static let elevated        = adaptive(light: 0xFDFEFF, dark: 0x20293B)
         static let cardBackground  = panel
         static let border          = rule
 
         // Ink hierarchy. Every text tier clears 4.5:1 on ground and panel.
-        static let ink             = adaptive(light: 0x141416, dark: 0xF0EFEA)
+        static let ink             = adaptive(light: 0x111B31, dark: 0xF4F7FF)
         static let textPrimary     = ink
-        static let textSecondary   = adaptive(light: 0x56565A, dark: 0xA9A9A4)
+        static let textSecondary   = adaptive(light: 0x445471, dark: 0xB7C4DB)
         /// Muted text still meets a 4.5:1 contrast target on app surfaces.
-        static let textMuted       = adaptive(light: 0x636367, dark: 0x93938E)
+        static let textMuted       = adaptive(light: 0x53647D, dark: 0xA1B2CD)
         /// Decorative separators and disabled ornament only. Never use for text.
-        static let decorativeSubtle = adaptive(light: 0xA6A6A0, dark: 0x4C4D52)
+        static let decorativeSubtle = adaptive(light: 0x98A9C1, dark: 0x52627C)
         /// Compatibility alias for existing call sites. Semantically this is muted text.
         static let textTertiary    = textMuted
 
-        // Interaction is monochrome: ink fills carry the inverse color on top.
-        static let accent          = ink
-        /// Foreground for anything drawn on an `accent` (ink) fill.
-        static let onAccent        = adaptive(light: 0xF5F5F1, dark: 0x161719)
+        // Use onAccent for both ends of the action gradient.
+        static let accent          = adaptive(light: 0x164FE3, dark: 0x90B5FF)
+        static let accentEdge      = adaptive(light: 0x103CC5, dark: 0x729FFF)
+        /// Foreground for anything drawn on an `accent` fill.
+        static let onAccent        = adaptive(light: 0xFFFFFF, dark: 0x0C1019)
 
         // Bumper plates (IWF colors, matte). Training categories and data marks.
-        static let plateRed        = adaptive(light: 0xBF2D27, dark: 0xF0544B)
-        static let plateBlue       = adaptive(light: 0x1F52B8, dark: 0x6595F3)
-        static let plateYellow     = adaptive(light: 0xE5AE16, dark: 0xF3C537)
-        static let plateGreen      = adaptive(light: 0x1B7542, dark: 0x45C177)
+        static let plateRed        = adaptive(light: 0xBE303F, dark: 0xFF7881)
+        static let plateBlue       = adaptive(light: 0x1752C6, dark: 0x79AAFF)
+        static let plateYellow     = adaptive(light: 0xFFBF36, dark: 0xFFD162)
+        static let plateGreen      = adaptive(light: 0x087454, dark: 0x52DBAC)
         static let plateWhite      = adaptive(light: 0xFFFFFF, dark: 0xE9E7E1)
 
         static let accentSecondary = plateRed
@@ -131,43 +127,43 @@ enum Theme {
 
         // Semantic colors
         static let success         = plateGreen
-        static let warning         = adaptive(light: 0x7D5A00, dark: 0xF3C537)
+        static let warning         = adaptive(light: 0x7D5A00, dark: 0xFFD162)
         static let error           = plateRed
         /// Filled destructive controls retain contrast with white text in both appearances.
-        static let destructiveFill  = Color(uiColor: UIColor(hex: 0xBF2D27))
+        static let destructiveFill  = Color(uiColor: UIColor(hex: 0xBE303F))
         static let info            = plateBlue
-        static let shadowOpacity: Double = 0
+        static let shadowOpacity: Double = 0.075
 
         // PR/Achievement: the yellow 15 kg plate. Use `plateYellow` for fills.
-        static let gold            = adaptive(light: 0x8F6800, dark: 0xF3C537)
+        static let gold            = adaptive(light: 0x855609, dark: 0xFFD162)
 
         // Muscle groups: distinct matte hues so charts with several groups stay legible.
-        static let chest           = adaptive(light: 0xBF2D27, dark: 0xF0544B)
-        static let back            = adaptive(light: 0x1F52B8, dark: 0x6595F3)
-        static let shoulders       = adaptive(light: 0xC9711A, dark: 0xF09A45)
+        static let chest           = adaptive(light: 0xBE303F, dark: 0xFF7881)
+        static let back            = adaptive(light: 0x1752C6, dark: 0x79AAFF)
+        static let shoulders       = adaptive(light: 0xA14B05, dark: 0xF09A45)
         static let biceps          = adaptive(light: 0x6A4BB8, dark: 0xA48BF0)
         static let triceps         = adaptive(light: 0xB23A6E, dark: 0xEC6FA2)
-        static let quads           = adaptive(light: 0x1B7542, dark: 0x45C177)
-        static let hamstrings      = adaptive(light: 0x177D7D, dark: 0x3CC4C0)
+        static let quads           = adaptive(light: 0x087454, dark: 0x52DBAC)
+        static let hamstrings      = adaptive(light: 0x076C79, dark: 0x3CC4C0)
         static let glutes          = adaptive(light: 0x8B4FA8, dark: 0xC48BE0)
-        static let hipFlexors      = adaptive(light: 0x5E7D1E, dark: 0x9CC24A)
-        static let calves          = adaptive(light: 0x2C7FAD, dark: 0x5FB4E3)
-        static let core            = adaptive(light: 0xA57F00, dark: 0xF3C537)
-        static let cardio          = adaptive(light: 0x5D6B78, dark: 0xA5B3BF)
+        static let hipFlexors      = adaptive(light: 0x526D16, dark: 0x9CC24A)
+        static let calves          = adaptive(light: 0x126A9A, dark: 0x5FB4E3)
+        static let core            = adaptive(light: 0x856000, dark: 0xFFD162)
+        static let cardio          = adaptive(light: 0x4D5C73, dark: 0xA5B3BF)
 
-        // Surface tints: flat tonal fills, no gradients.
-        static let accentTint      = panelStrong
-        static let warmTint        = adaptive(light: 0xF2E8CC, dark: 0x2D2716)
-        static let successTint     = adaptive(light: 0xDDEBE1, dark: 0x16271D)
+        // Surface tints for selections, records and logged sets.
+        static let accentTint      = adaptive(light: 0xE1EBFF, dark: 0x1C3055)
+        static let warmTint        = adaptive(light: 0xFFF0CD, dark: 0x362B1C)
+        static let successTint     = adaptive(light: 0xDBF4EC, dark: 0x10312D)
         static let surfaceRaised   = panelInset
 
-        /// Kept for older call sites; cards are flat now.
+        /// Kept for older overlay styles.
         static let cardSheen       = panel
         /// Fill behind small labels that previously sat on the electric-blue band.
         static let brandBand       = ink
         static let brandDeep       = ink
         /// Ink for content on a fixed white chip.
-        static let onHeroAccent    = Color(uiColor: UIColor(hex: 0x141416))
+        static let onHeroAccent    = Color(uiColor: UIColor(hex: 0x111B31))
 
         /// Lookup muscle group color by enum value.
         static func muscleGroupColor(for group: MuscleGroup) -> Color {
@@ -203,18 +199,18 @@ enum Theme {
             }
         }
 
-        static let background      = adaptive(light: 0xE8E8E3, dark: 0x161719)
-        static let surface         = adaptive(light: 0xF5F5F1, dark: 0x212226)
-        static let elevated        = adaptive(light: 0xFBFBF8, dark: 0x26272B)
-        static let cardBackground  = adaptive(light: 0xF5F5F1, dark: 0x212226)
-        static let border          = adaptive(light: 0xCFCFC9, dark: 0x34353A)
+        static let background      = adaptive(light: 0xF3F6FB, dark: 0x0C1019)
+        static let surface         = adaptive(light: 0xFFFFFF, dark: 0x171D2A)
+        static let elevated        = adaptive(light: 0xFDFEFF, dark: 0x20293B)
+        static let cardBackground  = adaptive(light: 0xFFFFFF, dark: 0x171D2A)
+        static let border          = adaptive(light: 0xD4DDEB, dark: 0x303C50)
 
-        static let textPrimary     = adaptive(light: 0x141416, dark: 0xF0EFEA)
-        static let textSecondary   = adaptive(light: 0x56565A, dark: 0xA9A9A4)
-        static let textTertiary    = adaptive(light: 0x636367, dark: 0x93938E)
+        static let textPrimary     = adaptive(light: 0x111B31, dark: 0xF4F7FF)
+        static let textSecondary   = adaptive(light: 0x445471, dark: 0xB7C4DB)
+        static let textTertiary    = adaptive(light: 0x53647D, dark: 0xA1B2CD)
 
-        static let accent          = adaptive(light: 0x141416, dark: 0xF0EFEA)
-        static let accentSecondary = adaptive(light: 0xBF2D27, dark: 0xF0544B)
+        static let accent          = adaptive(light: 0x164FE3, dark: 0x90B5FF)
+        static let accentSecondary = adaptive(light: 0xBE303F, dark: 0xFF7881)
     }
 
     static func configureGlobalAppearance() {
@@ -226,7 +222,7 @@ enum Theme {
         // Large titles sit on the same 20pt gutter as the content beneath them.
         navBar.layoutMargins = UIEdgeInsets(top: 0, left: Layout.screenGutter, bottom: 0, right: Layout.screenGutter)
         navBar.largeTitleTextAttributes = [
-            .font: Typography.uiKitDisplay(size: 44, textStyle: .largeTitle, weight: .extraBold),
+            .font: Typography.uiKitText(size: 36, textStyle: .largeTitle, weight: .bold),
             .foregroundColor: UIColors.textPrimary
         ]
         navBar.titleTextAttributes = [
@@ -268,16 +264,16 @@ enum Theme {
             scaledUIFont(named: weight.fontName, size: size, textStyle: textStyle, fallbackWeight: weight.fallback)
         }
 
-        // Big Shoulders Display: condensed athletic signage. It sets titles and numbers
-        // large; sizes run about a quarter bigger than a regular-width face would need.
+        // Reserve the condensed face for numbers, wordmarks and short hero text.
+        // Barlow gives multi-line headings the same open counters as the controls.
         static let wordmarkHuge = display(.black, size: 56, relativeTo: .largeTitle)
         static let wordmarkHugeCompact = display(.black, size: 46, relativeTo: .largeTitle)
         static let wordmarkBig = display(.extraBold, size: 36, relativeTo: .title)
         static let wordmarkBigCompact = display(.extraBold, size: 30, relativeTo: .title)
-        static let screenTitle = display(.extraBold, size: 44, relativeTo: .largeTitle)
-        static let sectionHeader = display(.bold, size: 32, relativeTo: .title)
-        static let sectionHeader2 = display(.bold, size: 28, relativeTo: .title2)
-        static let cardHeader = display(.bold, size: 24, relativeTo: .title3)
+        static let screenTitle = text(.bold, size: 36, relativeTo: .largeTitle)
+        static let sectionHeader = text(.bold, size: 27, relativeTo: .title)
+        static let sectionHeader2 = text(.bold, size: 23, relativeTo: .title2)
+        static let cardHeader = text(.bold, size: 20, relativeTo: .title3)
         static let heroTitle = display(.extraBold, size: 40, relativeTo: .title)
         /// Poster-weight display face for greetings and celebration moments.
         static let displayHero = display(.extraBold, size: 52, relativeTo: .largeTitle)
@@ -285,8 +281,8 @@ enum Theme {
         /// Big numerals for hero stats. Static values only: the display face has
         /// proportional figures, so live timers use `timer`.
         static let heroNumber = display(.extraBold, size: 64, relativeTo: .largeTitle)
-        /// The single poster-scale number on Today.
-        static let posterNumber = display(.black, size: 108, relativeTo: .largeTitle)
+        /// The weekly count on Today.
+        static let posterNumber = display(.black, size: 80, relativeTo: .largeTitle)
         /// The Body screen's trend weight: big enough to read across a room, smaller than the week poster.
         static let bodyHero = display(.black, size: 92, relativeTo: .largeTitle)
         static let ringNumber = display(.extraBold, size: 34, relativeTo: .title2)
@@ -296,10 +292,10 @@ enum Theme {
         static let metricLabel = text(.medium, size: 13, relativeTo: .caption)
         static let tabLabel = text(.medium, size: 11, relativeTo: .caption2)
 
-        static let largeTitle = display(.extraBold, size: 44, relativeTo: .largeTitle)
-        static let title = display(.extraBold, size: 36, relativeTo: .title)
-        static let title2 = display(.bold, size: 30, relativeTo: .title2)
-        static let title3 = display(.bold, size: 24, relativeTo: .title3)
+        static let largeTitle = text(.bold, size: 36, relativeTo: .largeTitle)
+        static let title = text(.bold, size: 30, relativeTo: .title)
+        static let title2 = text(.bold, size: 25, relativeTo: .title2)
+        static let title3 = text(.bold, size: 20, relativeTo: .title3)
         static let avatarMonogram = display(.extraBold, size: 30, relativeTo: .title3)
 
         // Barlow carries the interface.
@@ -391,7 +387,7 @@ enum Theme {
         static let xl: CGFloat = 28
         static let xxl: CGFloat = 44
         /// Vertical gap between major sections of a screen.
-        static let section: CGFloat = 32
+        static let section: CGFloat = 28
     }
 
     // MARK: - Corner Radius
@@ -436,33 +432,42 @@ enum Theme {
 
 // MARK: - Background
 
-/// The ground every screen sits on: flat concrete in light mode, rubber floor in dark.
+/// A soft wash behind navigation titles, fading before the first list rows.
 struct AdaptiveBackground: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+
     var body: some View {
         Theme.Colors.ground
+            .overlay(alignment: .top) {
+                if contrast == .standard {
+                    LinearGradient(
+                        colors: [Theme.Colors.accent.opacity(0.06), .clear],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                    .frame(height: 245)
+                }
+            }
             .ignoresSafeArea()
+            .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
 }
 
-// MARK: - Splash Background
-
 struct SplashBackground: View {
     var body: some View {
-        Theme.Colors.ground
-            .ignoresSafeArea()
+        AdaptiveBackground()
     }
 }
 
-// MARK: - Panel Modifier
+// MARK: - Panels
 
-/// The app's container: a flat tonal plate with soft corners. No shadow and no border
-/// unless the person asked for increased contrast. `elevation` picks the tone step:
-/// 0 sits inset, 1 is the standard panel, 2 and up lift to the elevated tone.
+/// Draw depth behind the shape alone, keeping text and scrolling content crisp.
+/// Inset cells stay flush with their parent.
 struct SoftCardBackground: ViewModifier {
     var cornerRadius: CGFloat = Theme.CornerRadius.xlarge
     var elevation: CGFloat = 1
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
 
     private var fill: Color {
         if elevation <= 0 { return Theme.Colors.panelInset }
@@ -472,39 +477,26 @@ struct SoftCardBackground: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let raised = elevation > 0 && contrast == .standard
+        let rim = scheme == .dark ? Color.white.opacity(0.11) : Theme.Colors.rule.opacity(0.72)
         content
-            .background(shape.fill(fill))
+            .background {
+                shape.fill(fill)
+                    .shadow(color: raised ? Color.black.opacity(scheme == .dark ? 0.14 : 0.045) : .clear,
+                            radius: raised ? 5 * elevation : 0, y: raised ? 2 * elevation : 0)
+            }
             .overlay {
                 if contrast == .increased {
                     shape.strokeBorder(Theme.Colors.textSecondary, lineWidth: 1.5)
+                } else if raised {
+                    shape.strokeBorder(
+                        LinearGradient(colors: [rim, rim.opacity(0.36)], startPoint: .top, endPoint: .bottom),
+                        lineWidth: 0.8
+                    )
                 }
             }
     }
 }
-
-// MARK: - Subtle Surface Modifier
-
-/// Formerly frosted glass. Now the same flat panel tone, tuned for small controls.
-struct GlassBackground: ViewModifier {
-    var opacity: Double = 0.08
-    var cornerRadius: CGFloat = Theme.CornerRadius.medium
-    var elevation: CGFloat = 1
-    var interactive = false
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        content
-            .background(shape.fill(Theme.Colors.panel))
-            .overlay {
-                if contrast == .increased {
-                    shape.strokeBorder(Theme.Colors.textSecondary, lineWidth: 1.5)
-                }
-            }
-    }
-}
-
-// MARK: - Button Chrome
 
 /// Flat fill with a thin rule. Used by secondary in-content buttons.
 struct SurfaceButtonChrome: ViewModifier {
@@ -544,14 +536,11 @@ struct AppInteractionButtonStyle: ButtonStyle {
 }
 
 // MARK: - Fill Helpers
-//
-// These names predate the flat system and are typed as gradients at their call sites.
-// Each is now a single flat color.
 
 extension Theme {
-    /// Primary action fill: solid ink.
+    /// Both stops maintain contrast against onAccent in each appearance.
     static let accentGradient = LinearGradient(
-        colors: [Theme.Colors.accent, Theme.Colors.accent],
+        colors: [Theme.Colors.accent, Theme.Colors.accentEdge],
         startPoint: .top,
         endPoint: .bottom
     )
@@ -585,14 +574,7 @@ extension View {
         elevation: CGFloat = 1,
         interactive: Bool = false
     ) -> some View {
-        modifier(
-            GlassBackground(
-                opacity: opacity,
-                cornerRadius: cornerRadius,
-                elevation: elevation,
-                interactive: interactive
-            )
-        )
+        softCard(cornerRadius: cornerRadius, elevation: elevation)
     }
 
     func softCard(
@@ -642,10 +624,9 @@ extension View {
             )
     }
 
-    /// Entrance animation hook. Sections appear in place; the Today bar owns the
-    /// screen's one orchestrated motion.
+    /// For bounded sections only. Long lists appear immediately.
     func animateOnAppear(delay: Double = 0) -> some View {
-        self
+        modifier(SectionEntrance(delay: delay))
     }
 
     /// Keeps reading and form content comfortably centered on wide displays while
@@ -711,6 +692,23 @@ extension UIColor {
         let g = CGFloat((hex >> 8) & 0xFF) / 255.0
         let b = CGFloat(hex & 0xFF) / 255.0
         self.init(red: r, green: g, blue: b, alpha: alpha)
+    }
+}
+
+private struct SectionEntrance: ViewModifier {
+    let delay: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var presented = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(presented || reduceMotion ? 1 : 0.45)
+            .offset(y: presented || reduceMotion ? 0 : 6)
+            .onAppear {
+                withAnimation(reduceMotion ? nil : Theme.Animation.smooth.delay(delay)) {
+                    presented = true
+                }
+            }
     }
 }
 

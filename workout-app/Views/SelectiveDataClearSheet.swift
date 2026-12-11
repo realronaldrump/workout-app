@@ -17,7 +17,6 @@ struct SelectiveDataClearSheet: View {
     @ObservedObject private var bodyStore = BodyStore.shared
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selectedCategories: Set<AppDataClearCategory> = []
     @State private var showingConfirmation = false
     @State private var isClearing = false
@@ -91,11 +90,11 @@ struct SelectiveDataClearSheet: View {
                 .font(Theme.Typography.title2)
                 .foregroundStyle(Theme.Colors.error)
 
-            Text("Each item shows how much it deletes. This cannot be undone.")
+            Text("Review the selected items before deleting them. Deletion is permanent.")
                 .font(Theme.Typography.body)
                 .foregroundStyle(Theme.Colors.textSecondary)
 
-            Text("Back up first from Settings > Export.")
+            Text("To keep a copy, use Export in Settings first.")
                 .font(Theme.Typography.caption)
                 .foregroundStyle(Theme.Colors.textSecondary)
         }
@@ -111,22 +110,12 @@ struct SelectiveDataClearSheet: View {
     }
 
     private var quickActions: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
-            : AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
-        return layout {
-            Button("Select all") {
-                selectedCategories = Set(AppDataClearCategory.allCases)
-            }
-            .buttonStyle(DataClearPillButtonStyle(isActive: selectedCategories.count == AppDataClearCategory.allCases.count))
-
-            Button("Deselect all") {
-                selectedCategories = []
-            }
-            .buttonStyle(DataClearPillButtonStyle(isActive: selectedCategories.isEmpty))
-
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        ExportSelectionToolbar(
+            selectedCount: plan.effectiveCategories.count,
+            totalCount: AppDataClearCategory.allCases.count,
+            onSelectAll: { selectedCategories = Set(AppDataClearCategory.allCases) },
+            onClear: { selectedCategories.removeAll() }
+        )
         .disabled(isClearing)
     }
 
@@ -171,11 +160,11 @@ struct SelectiveDataClearSheet: View {
                 Spacer()
                 if isClearing {
                     ProgressView()
-                        .tint(.white)
+                        .tint(plan.isEmpty ? Theme.Colors.textTertiary : .white)
                     Text("Clearing…")
                 } else if isCountingFiles {
                     ProgressView()
-                        .tint(.white)
+                        .tint(plan.isEmpty ? Theme.Colors.textTertiary : .white)
                     Text("Counting files…")
                 } else {
                     Text(plan.isEmpty ? "Select data to clear" : clearButtonTitle)
@@ -193,13 +182,13 @@ struct SelectiveDataClearSheet: View {
         }
         .buttonStyle(.plain)
         .disabled(plan.isEmpty || isClearing || isCountingFiles)
-        .opacity((plan.isEmpty || isClearing || isCountingFiles) ? 0.6 : 1)
+        .accessibilityHint("Opens a final confirmation before deleting anything")
     }
 
     private var clearButtonTitle: String {
-        selectedCategories.count == AppDataClearCategory.allCases.count
-            ? "Clear all app data"
-            : "Clear selected data"
+        plan.effectiveCategories.count == AppDataClearCategory.allCases.count
+            ? "Review all app data"
+            : "Review selected data"
     }
 
     private var isCountingFiles: Bool {
@@ -387,6 +376,7 @@ struct SelectiveDataClearSheet: View {
 }
 
 private struct DataClearCategoryRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let category: AppDataClearCategory
     let preview: DataClearCategoryPreview
     let isSelected: Bool
@@ -396,13 +386,15 @@ private struct DataClearCategoryRow: View {
     var body: some View {
         Button(action: action) {
             HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-                Image(systemName: category.iconName)
-                    .font(Theme.Typography.subheadlineStrong)
-                    .foregroundStyle(category.tintColor)
-                    .frame(width: 34, height: 34)
+                if !dynamicTypeSize.isAccessibilitySize {
+                    IconTile(systemImage: category.iconName, tint: category.tintColor, size: 34)
+                }
 
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    HStack(spacing: Theme.Spacing.xs) {
+                    let heading = dynamicTypeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
+                        : AnyLayout(HStackLayout(spacing: Theme.Spacing.xs))
+                    heading {
                         Text(category.title)
                             .font(Theme.Typography.bodyBold)
                             .foregroundStyle(Theme.Colors.textPrimary)
@@ -421,8 +413,8 @@ private struct DataClearCategoryRow: View {
                     }
 
                     Text(preview.displayText)
-                        .font(Theme.Typography.captionBold)
-                        .foregroundStyle(Theme.Colors.error)
+                        .font(Theme.Typography.footnoteStrong)
+                        .foregroundStyle(isSelected || isImplied ? Theme.Colors.error : Theme.Colors.textSecondary)
 
                     Text(category.subtitle)
                         .font(Theme.Typography.caption)
@@ -433,11 +425,11 @@ private struct DataClearCategoryRow: View {
                 Spacer(minLength: Theme.Spacing.sm)
 
                 Image(systemName: isSelected || isImplied ? "checkmark.circle.fill" : "circle")
-                    .font(Theme.Typography.title3)
+                    .font(Theme.Iconography.title3Strong)
                     .foregroundStyle(isSelected || isImplied ? Theme.Colors.error : Theme.Colors.textTertiary)
             }
             .padding()
-            .softCard(elevation: isSelected || isImplied ? 2 : 1)
+            .softCard(cornerRadius: Theme.CornerRadius.medium, elevation: isSelected || isImplied ? 2 : 1)
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
                     .strokeBorder((isSelected || isImplied) ? Theme.Colors.error.opacity(0.25) : .clear, lineWidth: 1)
@@ -459,28 +451,6 @@ private struct DataClearCategoryPreview {
     var displayText: String {
         guard let count else { return detail }
         return "\(count) item\(count == 1 ? "" : "s"), \(detail)"
-    }
-}
-
-private struct DataClearPillButtonStyle: ButtonStyle {
-    let isActive: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(Theme.Typography.captionBold)
-            .foregroundStyle(isActive ? .white : Theme.Colors.textPrimary)
-            .padding(.horizontal, Theme.Spacing.md)
-            .padding(.vertical, Theme.Spacing.sm)
-            .frame(minHeight: Theme.Layout.minimumTapTarget)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.CornerRadius.small, style: .continuous)
-                    .fill(isActive ? Theme.Colors.destructiveFill : Theme.Colors.surface)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.CornerRadius.small, style: .continuous)
-                    .strokeBorder(Theme.Colors.border.opacity(isActive ? 0 : 0.7), lineWidth: 1)
-            )
-            .opacity(configuration.isPressed ? 0.75 : 1)
     }
 }
 

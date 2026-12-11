@@ -233,10 +233,17 @@ struct GymMapSearchSheet: View {
                         searchCard
                         mapCard
                         resultsCard
-                        selectButton
                     }
-                    .padding(Theme.Spacing.xl)
+                    .padding(Theme.Layout.screenGutter)
                     .contentColumn(maxWidth: 640)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    selectButton
+                        .padding(.horizontal, Theme.Layout.screenGutter)
+                        .padding(.vertical, Theme.Spacing.sm)
+                        .contentColumn(maxWidth: 640)
+                        .background(.bar)
                 }
             }
             .navigationTitle(title)
@@ -263,10 +270,6 @@ struct GymMapSearchSheet: View {
 
     private var searchCard: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text("Search")
-                .font(Theme.Typography.captionBold)
-                .foregroundStyle(Theme.Colors.textSecondary)
-
             HStack(spacing: Theme.Spacing.sm) {
                 Image(systemName: "magnifyingglass")
                     .foregroundStyle(Theme.Colors.textTertiary)
@@ -291,7 +294,8 @@ struct GymMapSearchSheet: View {
                             .foregroundStyle(Theme.Colors.accent)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AppInteractionButtonStyle())
+                .frame(minHeight: Theme.Layout.minimumTapTarget)
                 .disabled(isSearching || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(.horizontal, Theme.Spacing.md)
@@ -308,14 +312,12 @@ struct GymMapSearchSheet: View {
                     .foregroundStyle(Theme.Colors.textTertiary)
             }
         }
-        .padding(Theme.Spacing.lg)
-        .softCard(elevation: 1)
     }
 
     private var mapCard: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text("Map")
-                .font(Theme.Typography.captionBold)
+            Text("Tap a pin, or press and hold to mark a location.")
+                .font(Theme.Typography.subheadline)
                 .foregroundStyle(Theme.Colors.textSecondary)
 
             MapReader { proxy in
@@ -335,14 +337,23 @@ struct GymMapSearchSheet: View {
 
                     ForEach(combinedResults) { result in
                         Annotation(result.name, coordinate: result.coordinate) {
-                            ZStack {
-                                Circle()
-                                    .fill(selectedPlaceId == result.id ? Theme.Colors.accent : Theme.Colors.textSecondary)
-                                    .frame(width: 22, height: 22)
-                                Image(systemName: "mappin")
-                                    .font(Theme.Typography.caption2Bold)
-                                    .foregroundStyle(Theme.Colors.onAccent)
+                            let selected = selectedPlaceId == result.id
+                            Button {
+                                selectedPlaceId = result.id
+                                Haptics.selection()
+                            } label: {
+                                Image(systemName: selected ? "checkmark" : "mappin")
+                                    .font(Theme.Iconography.mediumStrong)
+                                    .foregroundStyle(selected ? Theme.Colors.onAccent : Theme.Colors.ink)
+                                    .frame(width: selected ? 32 : 26, height: selected ? 32 : 26)
+                                    .background(selected ? Theme.Colors.accent : Theme.Colors.panel, in: Circle())
+                                    .overlay { Circle().strokeBorder(Theme.Colors.rule, lineWidth: 1) }
+                                    .frame(width: Theme.Layout.minimumTapTarget, height: Theme.Layout.minimumTapTarget)
+                                    .contentShape(Circle())
                             }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(result.name)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
                         }
                     }
                 }
@@ -429,21 +440,20 @@ struct GymMapSearchSheet: View {
     }
 
     private var selectButton: some View {
-        Button {
-            guard let selectedPlace else { return }
-            onSelect(selectedPlace)
-            dismiss()
-        } label: {
-            Text("Use selected gym")
-                .font(Theme.Typography.headline)
-                .frame(maxWidth: .infinity)
-                .padding()
-                .background(selectedPlace == nil ? Theme.Colors.border : Theme.Colors.accent)
-                .foregroundStyle(Theme.Colors.onAccent)
-                .cornerRadius(Theme.CornerRadius.large)
+        VStack(spacing: Theme.Spacing.xs) {
+            if let selectedPlace {
+                Text(selectedPlace.name)
+                    .font(Theme.Typography.subheadlineStrong)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+            }
+            AppPrimaryButton(title: "Use selected gym", isEnabled: selectedPlace != nil && !isSearching) {
+                guard let selectedPlace else { return }
+                onSelect(selectedPlace)
+                dismiss()
+            }
         }
-        .buttonStyle(.plain)
-        .disabled(selectedPlace == nil)
     }
 
     private func resultRow(for place: GymMapPlace) -> some View {
@@ -486,10 +496,10 @@ struct GymMapSearchSheet: View {
                         .foregroundStyle(Theme.Colors.accent)
                 }
             }
-            .padding(Theme.Spacing.md)
-            .glassBackground(cornerRadius: Theme.CornerRadius.large, elevation: 1)
+            .ledgerRow()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableCardButtonStyle())
+        .accessibilityAddTraits(selectedPlaceId == place.id ? .isSelected : [])
     }
 
     private func focusMap(on coordinate: CLLocationCoordinate2D) {

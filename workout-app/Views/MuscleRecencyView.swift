@@ -4,6 +4,8 @@ import SwiftUI
 struct MuscleRecencyView: View {
     @ObservedObject var dataManager: WorkoutDataManager
     @ObservedObject private var relationshipManager = ExerciseRelationshipManager.shared
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ObservedObject private var metadata = ExerciseMetadataManager.shared
     @State private var recencyRows: [MuscleGroupRecency] = []
 
     private func refreshRecencyRows() {
@@ -31,6 +33,7 @@ struct MuscleRecencyView: View {
                     StatsPageHeader(
                         eyebrow: "Recency",
                         title: "Muscles",
+                        subtitle: "Select a muscle to see its exercises.",
                         systemImage: "clock.arrow.circlepath",
                         help: "A muscle counts as trained after one effective set: a primary set counts as one, a secondary set as half."
                     )
@@ -41,9 +44,19 @@ struct MuscleRecencyView: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 LoadedListHeader(title: bucket.title, detail: SharedFormatters.count(rows.count, "group"))
 
-                                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                                    recencyRow(row, showsRule: index > 0)
+                                VStack(spacing: 0) {
+                                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                                        NavigationLink {
+                                            ExerciseListView(dataManager: dataManager, muscle: .builtIn(row.group))
+                                        } label: {
+                                            recencyRow(row, showsRule: index > 0)
+                                        }
+                                        .buttonStyle(PressableCardButtonStyle())
+                                        .accessibilityHint("Shows exercises for \(row.group.displayName).")
+                                    }
                                 }
+                                .padding(.horizontal, Theme.Spacing.md)
+                                .softCard()
                             }
                         }
                     }
@@ -55,6 +68,7 @@ struct MuscleRecencyView: View {
         }
         .collapsingTitle("Muscles")
         .onAppear(perform: refreshRecencyRows)
+        .onChange(of: metadata.muscleAssignmentOverrides) { _, _ in refreshRecencyRows() }
         .onReceive(
             dataManager.$workouts
                 .dropFirst()
@@ -72,54 +86,53 @@ struct MuscleRecencyView: View {
     }
 
     private func recencyRow(_ row: MuscleGroupRecency, showsRule: Bool) -> some View {
-        // Full when trained today, empty at two weeks: freshness at a glance.
-        let freshness = row.daysSince.map { max(0, 1 - Double($0) / 14) } ?? 0
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
 
         return HStack(alignment: .center, spacing: Theme.Spacing.md) {
-            TintMark(tint: row.group.color, height: 44)
+            Circle()
+                .fill(row.group.color.gradient)
+                .frame(width: 10, height: 10)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline) {
+                layout {
                     Text(row.group.displayName)
                         .font(Theme.Typography.headline)
                         .foregroundColor(Theme.Colors.textPrimary)
 
-                    Spacer(minLength: Theme.Spacing.sm)
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: Theme.Spacing.sm) }
 
                     Text(row.daysSince.map { $0 == 0 ? "Today" : "\($0)d" } ?? "Never")
                         .font(Theme.Typography.numberSmall)
                         .foregroundStyle(row.lastTrained == nil ? Theme.Colors.textTertiary : Theme.Colors.textPrimary)
                 }
 
-                HStack(alignment: .firstTextBaseline) {
+                layout {
                     Text(row.lastExercise?.name ?? "No tagged workouts yet")
                         .font(Theme.Typography.caption)
                         .foregroundColor(row.lastExercise == nil ? Theme.Colors.textTertiary : Theme.Colors.textSecondary)
-                        .lineLimit(1)
+                        .multilineTextAlignment(.leading)
 
-                    Spacer(minLength: Theme.Spacing.sm)
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: Theme.Spacing.sm) }
 
-                    Text(lastWorkedDateLabel(for: row))
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(Theme.Colors.textTertiary)
-                }
-
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(Theme.Colors.panelStrong)
-                        Capsule()
-                            .fill(row.group.color.opacity(0.85))
-                            .frame(width: proxy.size.width * CGFloat(freshness))
+                    if row.lastTrained != nil {
+                        Text(lastWorkedDateLabel(for: row))
+                            .font(Theme.Typography.caption)
+                            .foregroundStyle(Theme.Colors.textTertiary)
                     }
                 }
-                .frame(height: 4)
-                .accessibilityHidden(true)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.right")
+                .font(Theme.Iconography.small)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .accessibilityHidden(true)
         }
         .ledgerRow(showsRule: showsRule)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(row.group.displayName), \(lastWorkedLabel(for: row)), \(lastWorkedDateLabel(for: row))")
+        .accessibilityLabel([row.group.displayName, lastWorkedLabel(for: row), row.lastExercise?.name].compactMap { $0 }.joined(separator: ", "))
     }
 
     private func lastWorkedLabel(for row: MuscleGroupRecency) -> String {

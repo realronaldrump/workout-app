@@ -36,7 +36,7 @@ struct HealthMetricDetailView: View {
                 LazyVStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                     // The range scopes everything on this screen, so it sits above it
                     // in plain view instead of behind a toolbar menu.
-                    HealthDateRangeSection(earliestDate: earliestDate)
+                    HealthDateRangeSection(earliestDate: earliestDate, showsResolvedLabel: false)
 
                     if let model {
                         content(model)
@@ -46,8 +46,9 @@ struct HealthMetricDetailView: View {
                         loadingSkeleton
                     }
                 }
-                .padding(.vertical, Theme.Spacing.xl)
-                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.top, Theme.Spacing.md)
+                .padding(.bottom, Theme.Spacing.xxl)
+                .padding(.horizontal, Theme.Layout.screenGutter)
                 .contentColumn()
             }
         }
@@ -101,7 +102,7 @@ struct HealthMetricDetailView: View {
         }
 
         if model.analysis.samples.count >= 14 {
-            MetricCalendarGrid(metric: metric, analysis: model.analysis)
+            MetricCalendarGrid(metric: metric, analysis: model.analysis, domain: model.domain)
                 .padding(Theme.Spacing.lg)
                 .softCard(elevation: 1)
         }
@@ -115,8 +116,8 @@ struct HealthMetricDetailView: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             SectionHeading(
                 title: model.analysis.suggestedChartForm == .bars ? "Every \(metric.dailyNoun.capitalized)" : "Trend",
-                help: "Select a reading to see its value and date. The shaded range contains the middle half of completed days; "
-                    + "the dashed line is the median. Today’s incomplete readings are marked separately."
+                help: "Tap a reading to see its date and value. Shading covers the middle half of completed days. "
+                    + "The dashed line marks the median. Today’s incomplete readings are marked separately."
             )
 
             MetricTrendChart(
@@ -134,16 +135,21 @@ struct HealthMetricDetailView: View {
                     role: .revealSource,
                     destination: "the selected Health day",
                     accessibilityLabel: "\(metric.title), \(selectedMetricDate.formatted(date: .abbreviated, time: .omitted))",
+                    tint: metric.accentColor,
                     action: { openMetricSource(source) },
                     content: {
                         HStack {
-                            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                            Image(systemName: "calendar")
+                                .font(Theme.Iconography.title3Strong)
+                                .foregroundStyle(metric.accentColor)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
                                 Text(selectedMetricDate.formatted(date: .abbreviated, time: .omitted))
                                     .font(Theme.Typography.bodyBold)
                                     .foregroundStyle(Theme.Colors.textPrimary)
                                 Text("View day")
-                                    .font(Theme.Typography.caption)
-                                    .foregroundStyle(Theme.Colors.textSecondary)
+                                    .font(Theme.Typography.subheadlineStrong)
+                                    .foregroundStyle(Theme.Colors.accent)
                             }
                             Spacer()
                         }
@@ -166,7 +172,7 @@ struct HealthMetricDetailView: View {
     private func statFooter(_ model: MetricScreenModel) -> some View {
         let analysis = model.analysis
         return LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 150 : 84), spacing: Theme.Spacing.md)],
+            columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Spacing.sm), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2),
             alignment: .leading,
             spacing: Theme.Spacing.md
         ) {
@@ -202,10 +208,12 @@ struct HealthMetricDetailView: View {
             role: .focus,
             destination: label,
             accessibilityLabel: "\(label), \(value ?? "--")",
-            radius: Theme.CornerRadius.small,
-            padding: Theme.Spacing.xs,
+            isSelected: focusDate != nil && chartSelectionDate == focusDate,
+            tint: metric.accentColor,
+            radius: Theme.CornerRadius.medium,
+            padding: Theme.Spacing.sm,
             action: {
-                chartSelectionDate = focusDate
+                chartSelectionDate = chartSelectionDate == focusDate ? nil : focusDate
                 Haptics.selection()
             },
             content: {
@@ -221,6 +229,7 @@ struct HealthMetricDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         )
+        .disabled(focusDate == nil)
         .accessibilityIdentifier(
             "health-footer-\(label.lowercased().replacingOccurrences(of: " ", with: "-"))"
         )
@@ -314,7 +323,7 @@ struct HealthMetricDetailView: View {
     }
 
     private func sleepStageRow(stage: SleepStage, hours: Double, maxHours: Double) -> some View {
-        let fraction = maxHours > 0 ? hours / maxHours : 0
+        let fraction = maxHours > 0 ? min(1, max(0, hours / maxHours)) : 0
 
         return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             HStack {
@@ -329,16 +338,11 @@ struct HealthMetricDetailView: View {
 
             GeometryReader { geo in
                 Capsule()
-                    .fill(
-                        LinearGradient(
-                            colors: [sleepStageColor(stage), sleepStageColor(stage)],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .frame(width: max(4, geo.size.width * fraction))
+                    .fill(sleepStageColor(stage).gradient)
+                    .frame(width: geo.size.width * fraction)
             }
-            .frame(height: dynamicTypeSize.isAccessibilitySize ? 22 : 14)
+            .frame(height: dynamicTypeSize.isAccessibilitySize ? 16 : 10)
+            .background(Theme.Colors.panelInset, in: Capsule())
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(stage.label)

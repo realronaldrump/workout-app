@@ -44,13 +44,14 @@ struct RecentSetsView: View {
                 .font(Theme.Typography.sectionHeader2)
                 .foregroundStyle(Theme.Colors.textPrimary)
 
-            VStack(spacing: 0) {
-                ForEach(Array(recentSessions.enumerated()), id: \.element.workoutId) { position, session in
+            VStack(spacing: Theme.Spacing.md) {
+                ForEach(recentSessions, id: \.workoutId) { session in
                     Button {
                         selectedWorkout = dataManager.workouts.first { $0.id == session.workoutId }
                     } label: {
                         sessionBlock(session)
-                            .ledgerRow(showsRule: position < recentSessions.count - 1 || canShowMore)
+                            .padding(Theme.Spacing.md)
+                            .softCard(cornerRadius: Theme.CornerRadius.large)
                     }
                     .buttonStyle(PressableCardButtonStyle())
                     .accessibilityElement(children: .combine)
@@ -70,9 +71,8 @@ struct RecentSetsView: View {
                 } label: {
                     Text("Show more sessions")
                         .font(Theme.Typography.subheadlineStrong)
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                        .underline()
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .foregroundStyle(Theme.Colors.accent)
+                        .frame(maxWidth: .infinity)
                         .frame(minHeight: Theme.Layout.minimumTapTarget)
                         .contentShape(.rect)
                 }
@@ -103,7 +103,8 @@ struct RecentSetsView: View {
                     .accessibilityHidden(true)
             }
 
-            VStack(spacing: 4) {
+            Divider()
+            VStack(spacing: Theme.Spacing.sm) {
                 ForEach(Array(session.sets.enumerated()), id: \.offset) { index, set in
                     setRow(index: index, set: set)
                 }
@@ -129,8 +130,9 @@ struct RecentSetsView: View {
     private func setRow(index: Int, set: WorkoutSet) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
             Text("\(index + 1)")
-                .font(Theme.Typography.numberSmall)
-                .foregroundStyle(Theme.Colors.textTertiary)
+                .font(Theme.Typography.captionStrong)
+                .monospacedDigit()
+                .foregroundStyle(Theme.Colors.accent)
                 .frame(minWidth: 24, alignment: .leading)
                 .accessibilityLabel("Set \(index + 1)")
 

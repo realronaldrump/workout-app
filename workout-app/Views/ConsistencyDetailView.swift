@@ -9,6 +9,7 @@ struct ConsistencyDetailView: View {
     @AppStorage("sessionsPerWeekGoal") private var sessionsPerWeekGoal: Int = 4
     @AppStorage("intentionalRestDays") private var intentionalRestDays: Int = 1
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedRange: ConsistencyRange = .sixMonths
     @State private var selectedWeekStart: Date?
     @State private var selectedStreakRunId: String?
@@ -227,7 +228,7 @@ struct ConsistencyDetailView: View {
     }
 
     private var consistencyBackground: some View {
-        Theme.Colors.background.ignoresSafeArea()
+        AdaptiveBackground()
     }
 
     private var heroCard: some View {
@@ -237,7 +238,8 @@ struct ConsistencyDetailView: View {
             goalWeeks: goalHitWeeks,
             totalWeeks: activeGoalWeeks,
             currentStreak: currentStreakRun?.workoutDayCount ?? 0,
-            bestStreak: bestStreakLength
+            bestStreak: bestStreakLength,
+            selectedWeek: $selectedWeekStart
         )
     }
 
@@ -272,42 +274,22 @@ struct ConsistencyDetailView: View {
         let bucket = selectedWeek
         let requiredSessions = bucket.requiredSessions(targetSessionsPerWeek: targetSessionsPerWeek)
 
-        return HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
-            Text(bucket.weekStart.formatted(Date.FormatStyle().month(.abbreviated).day()))
-                .font(Theme.Typography.sectionHeader2)
-                .foregroundColor(Theme.Colors.textPrimary)
-
-            Text("to")
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.textTertiary)
-
-            Text(bucket.weekEnd.formatted(Date.FormatStyle().month(.abbreviated).day().year()))
-                .font(Theme.Typography.sectionHeader2)
-                .foregroundColor(Theme.Colors.textPrimary)
-
-            Spacer()
-
-            Group {
-                if bucket.isFullyExcused {
-                    Text("Break week")
-                        .foregroundColor(Theme.Colors.textSecondary)
-                        .background(
-                            Capsule()
-                                .fill(Theme.Colors.textTertiary.opacity(0.12))
-                        )
-                } else {
-                    let goalHit = bucket.sessions >= requiredSessions
-                    Text(goalHit ? "Goal hit" : "Needs \(max(requiredSessions - bucket.sessions, 0))")
-                        .foregroundColor(goalHit ? Theme.Colors.success : Theme.Colors.warning)
-                        .background(
-                            Capsule()
-                                .fill((goalHit ? Theme.Colors.success : Theme.Colors.warning).opacity(0.12))
-                        )
-                }
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm))
+        return layout {
+            Text((bucket.weekStart..<bucket.weekEnd).formatted(.interval.month(.abbreviated).day().year()))
+                .font(Theme.Typography.headline)
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            if bucket.isFullyExcused {
+                TagLabel(text: "Break week", systemImage: "pause.fill")
+            } else if bucket.sessions >= requiredSessions {
+                TagLabel(text: "Goal hit", systemImage: "checkmark", tint: Theme.Colors.success)
+            } else {
+                TagLabel(text: "\(bucket.sessions) of \(requiredSessions) sessions", tint: Theme.Colors.accent)
             }
-            .font(Theme.Typography.captionBold)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
         }
     }
 
@@ -323,7 +305,7 @@ struct ConsistencyDetailView: View {
                             isSelected: selectedWeekStart == bucket.weekStart,
                             label: weekAxisLabel(for: bucket),
                             onTap: {
-                                withAnimation(Theme.Animation.spring) {
+                                withAnimation(reduceMotion ? nil : Theme.Animation.spring) {
                                     selectedWeekStart = bucket.weekStart
                                 }
                                 Haptics.selection()
@@ -337,14 +319,14 @@ struct ConsistencyDetailView: View {
             .onAppear {
                 guard let selectedWeekStart else { return }
                 DispatchQueue.main.async {
-                    withAnimation(Theme.Animation.smooth) {
+                    withAnimation(reduceMotion ? nil : Theme.Animation.smooth) {
                         proxy.scrollTo(selectedWeekStart, anchor: .center)
                     }
                 }
             }
             .onChange(of: selectedWeekStart) { _, newValue in
                 guard let newValue else { return }
-                withAnimation(Theme.Animation.smooth) {
+                withAnimation(reduceMotion ? nil : Theme.Animation.smooth) {
                     proxy.scrollTo(newValue, anchor: .center)
                 }
             }
@@ -379,11 +361,13 @@ struct ConsistencyDetailView: View {
                     value: "\(bucket.totalMinutes)",
                     tint: Theme.Colors.warning
                 )
-                DetailMetricTile(
-                    label: "Excused days",
-                    value: "\(bucket.excludedDayCount)",
-                    tint: Theme.Colors.textTertiary
-                )
+                if bucket.excludedDayCount > 0 {
+                    DetailMetricTile(
+                        label: "Excused days",
+                        value: "\(bucket.excludedDayCount)",
+                        tint: Theme.Colors.textTertiary
+                    )
+                }
             }
 
             if !selectedWeekWorkouts.isEmpty {
@@ -392,7 +376,7 @@ struct ConsistencyDetailView: View {
                         .font(Theme.Typography.metricLabel)
                         .foregroundColor(Theme.Colors.textTertiary)
 
-                    ForEach(selectedWeekWorkouts.prefix(4)) { workout in
+                    ForEach(selectedWeekWorkouts) { workout in
                         NavigationLink(destination: WorkoutDetailView(workout: workout)) {
                             HStack(spacing: Theme.Spacing.md) {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -439,7 +423,7 @@ struct ConsistencyDetailView: View {
                             maxCount: weekdayMaxCount,
                             isSelected: selectedWeekday == stat.weekday,
                             onTap: {
-                                withAnimation(Theme.Animation.spring) {
+                                withAnimation(reduceMotion ? nil : Theme.Animation.spring) {
                                     selectedWeekday = stat.weekday
                                 }
                                 Haptics.selection()
@@ -504,7 +488,7 @@ struct ConsistencyDetailView: View {
                                 run: run,
                                 isSelected: selectedStreakRun?.id == run.id,
                                 onTap: {
-                                    withAnimation(Theme.Animation.spring) {
+                                    withAnimation(reduceMotion ? nil : Theme.Animation.spring) {
                                         selectedStreakRunId = run.id
                                     }
                                     Haptics.selection()
@@ -954,7 +938,7 @@ private struct ConsistencyWeekPillar: View {
 
     private var fillHeight: CGFloat {
         let count = max(bucket.sessions, 0)
-        return max(6, (CGFloat(count) / normalizedMax) * barHeight)
+        return CGFloat(count) / normalizedMax * barHeight
     }
 
     private var targetOffset: CGFloat {
@@ -971,16 +955,7 @@ private struct ConsistencyWeekPillar: View {
         if bucket.sessions >= bucket.requiredSessions(targetSessionsPerWeek: targetSessionsPerWeek) {
             return AnyShapeStyle(Theme.successGradient)
         }
-        return AnyShapeStyle(
-            LinearGradient(
-                colors: [
-                    Theme.Colors.ink,
-                    Theme.Colors.ink
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        )
+        return AnyShapeStyle(Theme.accentGradient)
     }
 
     var body: some View {
@@ -988,12 +963,12 @@ private struct ConsistencyWeekPillar: View {
             VStack(spacing: Theme.Spacing.xs) {
                 ZStack(alignment: .bottom) {
                     RoundedRectangle(cornerRadius: Theme.CornerRadius.small, style: .continuous)
-                        .fill(Theme.Colors.surface.opacity(0.7))
+                        .fill(Theme.Colors.panelStrong)
                         .frame(width: 24, height: barHeight)
 
-                RoundedRectangle(cornerRadius: Theme.CornerRadius.small, style: .continuous)
-                    .fill(fillStyle)
-                    .frame(width: 24, height: fillHeight)
+                    RoundedRectangle(cornerRadius: Theme.CornerRadius.small, style: .continuous)
+                        .fill(fillStyle)
+                        .frame(width: 24, height: fillHeight)
 
                     if targetOffset > 0 {
                         Rectangle()
@@ -1012,7 +987,7 @@ private struct ConsistencyWeekPillar: View {
                     .foregroundColor(Theme.Colors.textTertiary)
                     .lineLimit(1)
             }
-            .frame(width: 44)
+            .frame(minWidth: Theme.Layout.minimumTapTarget)
             .padding(.vertical, 8)
             .background(
                 RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
@@ -1022,7 +997,6 @@ private struct ConsistencyWeekPillar: View {
                 RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
                     .strokeBorder(isSelected ? Theme.Colors.accent.opacity(0.35) : Color.clear, lineWidth: 1)
             )
-            .scaleEffect(isSelected ? 1.02 : 1.0)
         }
         .buttonStyle(AppInteractionButtonStyle())
         .accessibilityElement(children: .ignore)
@@ -1083,7 +1057,7 @@ private struct WeekdayPatternRow: View {
                 Text(stat.label.prefix(3))
                     .font(Theme.Typography.captionBold)
                     .foregroundColor(Theme.Colors.textSecondary)
-                    .frame(width: 32, alignment: .leading)
+                    .frame(minWidth: 32, alignment: .leading)
 
                 GeometryReader { geometry in
                     ZStack(alignment: .leading) {
@@ -1103,10 +1077,10 @@ private struct WeekdayPatternRow: View {
                 Text("\(stat.sessions)")
                     .font(Theme.Typography.monoSmall)
                     .foregroundColor(isSelected ? Theme.Colors.accent : Theme.Colors.textPrimary)
-                    .frame(width: 28, alignment: .trailing)
+                    .frame(minWidth: 28, alignment: .trailing)
             }
             .padding(.horizontal, Theme.Spacing.sm)
-            .padding(.vertical, Theme.Spacing.xs)
+            .frame(minHeight: Theme.Layout.minimumTapTarget)
             .background(
                 RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
                     .fill(isSelected ? Theme.Colors.accent.opacity(0.09) : Color.clear)
@@ -1117,6 +1091,8 @@ private struct WeekdayPatternRow: View {
             )
         }
         .buttonStyle(AppInteractionButtonStyle())
+        .accessibilityLabel("\(stat.label), \(SharedFormatters.count(stat.sessions, "workout"))")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -1153,5 +1129,6 @@ private struct StreakRunChip: View {
             )
         }
         .buttonStyle(AppInteractionButtonStyle())
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

@@ -2,6 +2,7 @@ import CoreLocation
 import SwiftUI
 
 struct GymBulkAssignView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject var dataManager: WorkoutDataManager
     @EnvironmentObject var annotationsManager: WorkoutAnnotationsManager
     @EnvironmentObject var gymProfilesManager: GymProfilesManager
@@ -80,8 +81,6 @@ struct GymBulkAssignView: View {
                 LazyVStack(spacing: Theme.Spacing.lg) {
                     filterSection(matchingCount: visibleWorkouts.count)
 
-                    selectionHeader(visibleWorkouts: visibleWorkouts)
-
                     autoTagSection
 
                     if visibleWorkouts.isEmpty {
@@ -98,9 +97,13 @@ struct GymBulkAssignView: View {
                         }
                     }
                 }
-                .padding(Theme.Spacing.xl)
+                .padding(Theme.Layout.screenGutter)
                 .contentColumn()
             }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            selectionHeader(visibleWorkouts: visibleWorkouts)
         }
         .navigationTitle("Bulk assign gyms")
         .navigationBarTitleDisplayMode(.inline)
@@ -193,48 +196,47 @@ struct GymBulkAssignView: View {
                 .accessibilityLabel("Clear search")
             }
         }
-        .padding(.horizontal, Theme.Spacing.lg)
-        .padding(.vertical, Theme.Spacing.md)
-        .glassBackground(cornerRadius: Theme.CornerRadius.xlarge, elevation: 1)
+        .padding(.horizontal, Theme.Spacing.md)
+        .frame(minHeight: 50)
+        .background(Theme.Colors.panelInset, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
     }
 
     private func selectionHeader(visibleWorkouts: [Workout]) -> some View {
-        HStack(spacing: Theme.Spacing.md) {
-            Text("\(selectedWorkouts.count) selected")
-                .font(Theme.Typography.captionBold)
-                .foregroundColor(Theme.Colors.textSecondary)
-
-            Spacer()
-
-            Button("Select all") {
-                selectedWorkouts = Set(visibleWorkouts.map(\.id))
-            }
-            .font(Theme.Typography.captionBold)
-            .foregroundStyle(Theme.Colors.accent)
-            .buttonStyle(.plain)
-            .frame(minHeight: Theme.Layout.minimumTapTarget)
-
-            Button("Deselect all") {
-                selectedWorkouts.removeAll()
-            }
-            .font(Theme.Typography.captionBold)
-            .foregroundStyle(Theme.Colors.textSecondary)
-            .buttonStyle(.plain)
-            .frame(minHeight: Theme.Layout.minimumTapTarget)
-
-            Button {
-                showingAssignPicker = true
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: Theme.Spacing.sm))
+            : AnyLayout(HStackLayout(spacing: Theme.Spacing.md))
+        return layout {
+            Menu {
+                Button("Select all") {
+                    selectedWorkouts = Set(visibleWorkouts.map(\.id))
+                }
+                .disabled(visibleWorkouts.isEmpty)
+                Button("Deselect all") {
+                    selectedWorkouts.removeAll()
+                }
+                .disabled(selectedWorkouts.isEmpty)
             } label: {
-                Label("Assign", systemImage: "mappin.and.ellipse")
-                    .font(Theme.Typography.captionBold)
+                HStack(spacing: Theme.Spacing.xs) {
+                    Text("\(selectedWorkouts.count) selected")
+                        .font(Theme.Typography.headline)
+                        .monospacedDigit()
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(Theme.Iconography.small)
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(Theme.Colors.accent)
+                .frame(minHeight: Theme.Layout.minimumTapTarget)
+                .contentShape(.rect)
             }
-            .disabled(selectedWorkouts.isEmpty)
-            .foregroundStyle(selectedWorkouts.isEmpty ? Theme.Colors.textTertiary : Theme.Colors.accent)
-            .buttonStyle(.plain)
+            .accessibilityHint("Select all visible workouts or clear your selection")
+            AppPrimaryButton(title: "Assign", systemImage: "mappin.and.ellipse", isEnabled: !selectedWorkouts.isEmpty) {
+                showingAssignPicker = true
+            }
         }
-        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.horizontal, Theme.Layout.screenGutter)
         .padding(.vertical, Theme.Spacing.sm)
-        .softCard(elevation: 1)
+        .contentColumn()
+        .background(.bar)
         .sheet(isPresented: $showingAssignPicker) {
             GymSelectionSheet(
                 title: "Assign gym",
@@ -296,17 +298,10 @@ struct GymBulkAssignView: View {
                     Text(isAutoTagging ? "Tagging…" : "Auto tag from Watch")
                         .font(Theme.Typography.subheadline)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, Theme.Spacing.md)
-                .foregroundStyle(Theme.Colors.onAccent)
-                .surfaceButtonChrome(
-                    fill: isAutoTagging ? Theme.Colors.border : Theme.Colors.accent,
-                    cornerRadius: Theme.CornerRadius.large
-                )
+                .frame(maxWidth: .infinity, minHeight: Theme.Layout.minimumTapTarget)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(BrandSecondaryButtonStyle())
             .disabled(isAutoTagging || targets.isEmpty || !healthManager.isHealthKitAvailable())
-            .opacity((isAutoTagging || targets.isEmpty || !healthManager.isHealthKitAvailable()) ? 0.6 : 1)
 
             if !healthManager.isHealthKitAvailable() {
                 Text("Apple Health is unavailable on this device.")
@@ -405,12 +400,15 @@ struct GymBulkAssignView: View {
                     .foregroundColor(isSelected ? Theme.Colors.accent : Theme.Colors.textTertiary)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack {
+                    let nameLayout = dynamicTypeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
+                        : AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
+                    nameLayout {
                         Text(workout.name)
                             .font(Theme.Typography.headline)
                             .foregroundColor(Theme.Colors.textPrimary)
 
-                        Spacer()
+                        if !dynamicTypeSize.isAccessibilitySize { Spacer() }
 
                         GymBadge(text: gymLabel, style: gymStyle)
                     }
@@ -422,10 +420,13 @@ struct GymBulkAssignView: View {
 
                 Spacer()
             }
-            .padding(Theme.Spacing.lg)
-            .softCard(elevation: 1)
+            .padding(Theme.Spacing.md)
+            .background(isSelected ? Theme.Colors.accentTint : Theme.Colors.panel,
+                        in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
+            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableCardButtonStyle())
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var filteredWorkouts: [Workout] {

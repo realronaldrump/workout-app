@@ -192,7 +192,7 @@ struct PerformanceLabView: View {
             AdaptiveBackground()
 
             ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: Theme.Spacing.xxl) {
+                LazyVStack(alignment: .leading, spacing: Theme.Spacing.section) {
                     header
 
                     if workouts.isEmpty {
@@ -203,20 +203,19 @@ struct PerformanceLabView: View {
                             rangeEmptyState
                         } else {
                             atAGlanceSection
+                            weeklyActivitySection
                             comparisonSection
+                            strengthGainsSection
+                            muscleBalanceSection
 
                             PerformanceLabVariantSection(
                                 patterns: Array(variantEngine.library.standoutPatterns.prefix(2)),
                                 onSelectWorkout: { selectedWorkout = $0 }
                             )
-
-                            strengthGainsSection
-                            muscleBalanceSection
-                            weeklyActivitySection
                         }
                     }
                 }
-                .padding(.vertical, Theme.Spacing.xxl)
+                .padding(.vertical, Theme.Spacing.lg)
                 .padding(.horizontal, Theme.Spacing.lg)
                 .frame(maxWidth: maxContentWidth, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .center)
@@ -298,7 +297,7 @@ struct PerformanceLabView: View {
 
     private var header: some View {
         StatsPageHeader(
-            eyebrow: "Performance",
+            eyebrow: "Training",
             title: "Performance",
             subtitle: headerSubtitle,
             systemImage: "chart.line.uptrend.xyaxis"
@@ -310,7 +309,7 @@ struct PerformanceLabView: View {
             return "No workouts logged"
         }
         let through = latest.formatted(date: .abbreviated, time: .omitted)
-        return "\(selectedRangeWorkouts.count) workouts in \(selectedWindowContextLabel), \(workouts.count) total through \(through)"
+        return "\(SharedFormatters.count(workouts.count, "workout")) · Last logged \(through)"
     }
 
     // MARK: - Empty State
@@ -415,11 +414,6 @@ struct PerformanceLabView: View {
             : AnyLayout(StatColumns())
 
         return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text("Summary")
-                .font(Theme.Typography.sectionHeader2)
-                .foregroundColor(Theme.Colors.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-
             layout {
                 glanceStat(
                     value: "\(selectedRangeWorkouts.count)",
@@ -444,8 +438,8 @@ struct PerformanceLabView: View {
             Haptics.selection()
             selectedWorkoutMetric = WorkoutMetricDetailSelection(kind: metric)
         } label: {
-            DisplayStat(value: value, label: label, valueFont: Theme.Typography.number)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            DisplayStat(value: value, label: label, valueFont: Theme.Typography.metric, tint: Theme.Colors.accent)
+                .frame(maxWidth: .infinity, minHeight: Theme.Layout.minimumTapTarget, alignment: .leading)
                 .padding(.horizontal, Theme.Spacing.xs)
                 .contentShape(.rect)
         }
@@ -528,7 +522,7 @@ struct PerformanceLabView: View {
                             .padding(.top, Theme.Spacing.sm)
                             .padding(.bottom, Theme.Spacing.xs)
 
-                        ForEach(Array(decliners.enumerated()), id: \.element.id) { index, item in
+                        ForEach(decliners) { item in
                             Button {
                                 selectedExercise = ExerciseSelection(id: item.name)
                             } label: {
@@ -547,7 +541,8 @@ struct PerformanceLabView: View {
             Text(item.name)
                 .font(Theme.Typography.headline)
                 .foregroundColor(Theme.Colors.textPrimary)
-                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
 
             Spacer(minLength: Theme.Spacing.sm)
 
@@ -580,7 +575,9 @@ struct PerformanceLabView: View {
         return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             SectionHeading(
                 title: "Muscle groups",
-                help: "Uses the muscle groups assigned to each exercise in the selected date range."
+                subtitle: "Share of training effort",
+                help: "Weighted exercises use volume. For sets without weight, effort is estimated from reps, "
+                    + "distance or set count. Secondary muscles get half credit."
             )
 
             if buckets.isEmpty {
@@ -628,10 +625,9 @@ struct PerformanceLabView: View {
 
         return sorted.enumerated().map { index, entry in
             PerformanceMuscleVolumeBucket(
-                name: entry.key.shortName,
+                tag: entry.key,
                 volume: entry.value,
                 share: entry.value / total,
-                tint: entry.key.tint,
                 rank: index
             )
         }
@@ -1062,58 +1058,37 @@ private struct PerformanceComparisonRow: View {
                     .accessibilityHidden(true)
             }
 
-            // Visual progress bar comparing the two periods
-            GeometryReader { geo in
-                let maxVal = max(metric.current, metric.previous, 1)
-                let barSpace = max(geo.size.width - 138, 20)
-                let currentWidth = max((metric.current / maxVal) * barSpace, 4)
-                let previousWidth = max((metric.previous / maxVal) * barSpace, 4)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Text("Now")
-                            .font(Theme.Typography.caption)
-                            .foregroundColor(Theme.Colors.textTertiary)
-                            .frame(width: 42, alignment: .trailing)
-                        ZStack(alignment: .leading) {
-                            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                .fill(Theme.Colors.panelStrong)
-                                .frame(height: 14)
-                            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                .fill(Theme.Colors.accent)
-                                .frame(width: currentWidth, height: 14)
-                        }
-                        Text(formatValue(metric.current))
-                            .font(Theme.Typography.captionBold)
-                            .foregroundColor(Theme.Colors.textPrimary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .frame(width: 80, alignment: .leading)
-                    }
-
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Text("Before")
-                            .font(Theme.Typography.caption)
-                            .foregroundColor(Theme.Colors.textTertiary)
-                            .frame(width: 42, alignment: .trailing)
-                        ZStack(alignment: .leading) {
-                            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                .fill(Theme.Colors.panelStrong)
-                                .frame(height: 14)
-                            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                .fill(Theme.Colors.decorativeSubtle)
-                                .frame(width: previousWidth, height: 14)
-                        }
-                        Text(formatValue(metric.previous))
-                            .font(Theme.Typography.caption)
-                            .foregroundColor(Theme.Colors.textSecondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .frame(width: 80, alignment: .leading)
-                    }
-                }
+            Grid(alignment: .leading, horizontalSpacing: Theme.Spacing.sm, verticalSpacing: 6) {
+                comparisonLine(title: "Now", value: metric.current, tint: Theme.Colors.accent)
+                comparisonLine(title: "Before", value: metric.previous, tint: Theme.Colors.textMuted)
             }
-            .frame(height: 40)
+        }
+    }
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private func comparisonLine(title: String, value: Double, tint: Color) -> some View {
+        let ratio = max(0, value) / max(metric.current, metric.previous, 1)
+        return GridRow {
+            Text(title)
+                .font(Theme.Typography.caption)
+                .foregroundStyle(Theme.Colors.textSecondary)
+            if !dynamicTypeSize.isAccessibilitySize {
+                GeometryReader { geo in
+                    Capsule()
+                        .fill(Theme.Colors.panelStrong)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(tint.gradient).frame(width: geo.size.width * ratio)
+                        }
+                }
+                .frame(height: 9)
+                .accessibilityHidden(true)
+            }
+            Text(formatValue(value))
+                .font(Theme.Typography.captionBold)
+                .monospacedDigit()
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .gridColumnAlignment(.trailing)
         }
     }
 
@@ -1164,62 +1139,112 @@ private struct PerformanceComparisonRow: View {
 // MARK: - Muscle Donut Chart
 
 struct PerformanceMuscleVolumeBucket: Identifiable {
-    let name: String
+    let tag: MuscleTag
     let volume: Double
     let share: Double
-    let tint: Color
     let rank: Int
-    var id: String { name }
+    var id: String { tag.id }
+    var name: String { tag.displayName }
+    var tint: Color { tag.tint }
 }
 
 private struct PerformanceMuscleFocusChart: View {
     let buckets: [PerformanceMuscleVolumeBucket]
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var selectedAngle: Double?
+
+    private var focused: PerformanceMuscleVolumeBucket? {
+        guard let selectedAngle else { return nil }
+        var cumulative = 0.0
+        for bucket in buckets {
+            cumulative += bucket.volume
+            if selectedAngle <= cumulative { return bucket }
+        }
+        return nil
+    }
 
     private var legendColumns: [GridItem] {
-        dynamicTypeSize.isAccessibilitySize
-            ? [GridItem(.flexible())]
-            : [GridItem(.flexible()), GridItem(.flexible())]
+        [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 240 : 126), spacing: Theme.Spacing.sm)]
     }
 
     var body: some View {
-        VStack(spacing: Theme.Spacing.lg) {
+        let selection = focused
+        VStack(spacing: Theme.Spacing.md) {
             Chart(buckets) { bucket in
+                let active = bucket.id == selection?.id
                 SectorMark(
-                    angle: .value("Volume", bucket.volume),
-                    innerRadius: .ratio(0.55),
-                    angularInset: 2
+                    angle: .value("Training effort", bucket.volume),
+                    innerRadius: .ratio(0.72),
+                    outerRadius: .ratio(active ? 1 : 0.93),
+                    angularInset: bucket.share > 0.02 ? 1.2 : 0
                 )
-                .foregroundStyle(bucket.tint)
-                .cornerRadius(4)
+                .foregroundStyle(bucket.tint.gradient)
+                .opacity(selection == nil || active ? 1 : 0.3)
+                .cornerRadius(3)
             }
-            .frame(height: Theme.ChartHeight.standard)
+            .chartAngleSelection(value: $selectedAngle)
+            .frame(height: 216)
             .chartLegend(.hidden)
+            .overlay {
+                if !dynamicTypeSize.isAccessibilitySize, let current = selection ?? buckets.first {
+                    VStack(spacing: 3) {
+                        Text(percentLabel(for: current.share))
+                            .font(Theme.Typography.metric)
+                            .contentTransition(.numericText())
+                        Text(current.name)
+                            .font(Theme.Typography.captionStrong)
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                    }
+                    .frame(width: 120)
+                    .minimumScaleFactor(0.68)
+                    .allowsHitTesting(false)
+                }
+            }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Muscle focus distribution")
             .accessibilityValue(accessibilitySummary)
+            .accessibilityHint("Select a muscle below to highlight its share.")
 
-            LazyVGrid(
-                columns: legendColumns,
-                spacing: Theme.Spacing.sm
-            ) {
+            LazyVGrid(columns: legendColumns, spacing: 2) {
                 ForEach(buckets) { bucket in
-                    HStack(spacing: Theme.Spacing.xs) {
-                        Circle()
-                            .fill(bucket.tint)
-                            .frame(width: 10, height: 10)
-                        Text(bucket.name)
-                            .font(Theme.Typography.caption)
-                            .foregroundColor(Theme.Colors.textPrimary)
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                        Spacer()
-                        Text(percentLabel(for: bucket.share))
-                            .font(Theme.Typography.captionBold)
-                            .foregroundColor(Theme.Colors.textSecondary)
-                    }
+                    legendButton(bucket, selected: bucket.id == selection?.id)
                 }
             }
         }
+        .onChange(of: buckets.map(\.volume)) { _, _ in selectedAngle = nil }
+    }
+
+    private func legendButton(_ bucket: PerformanceMuscleVolumeBucket, selected: Bool) -> some View {
+        Button {
+            Haptics.selection()
+            let start = buckets.prefix(bucket.rank).reduce(0.0) { $0 + $1.volume }
+            selectedAngle = selected ? nil : start + bucket.volume / 2
+        } label: {
+            HStack(spacing: Theme.Spacing.xs) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle.fill")
+                    .font(Theme.Iconography.small)
+                    .foregroundStyle(bucket.tint)
+                    .accessibilityHidden(true)
+                Text(bucket.name)
+                    .font(Theme.Typography.captionStrong)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Text(percentLabel(for: bucket.share))
+                    .font(Theme.Typography.captionBold)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .monospacedDigit()
+            }
+            .padding(.horizontal, 6)
+            .frame(minHeight: Theme.Layout.minimumTapTarget)
+            .background(bucket.tint.opacity(selected ? 0.12 : 0), in: RoundedRectangle(cornerRadius: Theme.CornerRadius.small))
+            .contentShape(.rect)
+        }
+        .buttonStyle(AppInteractionButtonStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func percentLabel(for share: Double) -> String {

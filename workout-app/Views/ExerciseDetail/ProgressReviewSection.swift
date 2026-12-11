@@ -35,7 +35,7 @@ struct ProgressReviewSection: View {
 
                     let findings = Array(review.findings.prefix(2))
                     ForEach(Array(findings.enumerated()), id: \.element.id) { index, finding in
-                        ProgressFindingRow(finding: finding, showsRule: index < findings.count - 1)
+                        ProgressFindingRow(finding: finding, showsRule: index > 0)
                     }
                 }
             }
@@ -45,6 +45,7 @@ struct ProgressReviewSection: View {
 
 /// The headline of a block comparison: the change, its verdict, and the plain-language summary.
 private struct ProgressOutcomeSummary: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let comparison: ExerciseBlockComparison
     var deltaFont: Font
     var evidence: [String] = []
@@ -55,7 +56,10 @@ private struct ProgressOutcomeSummary: View {
                 // There is no change to headline, so the verdict leads instead.
                 TagLabel(text: comparison.outcomeStatus.title, tint: comparison.outcomeStatus.tint)
             } else {
-                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.md) {
+                let layout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Theme.Spacing.md))
+                layout {
                     Text(comparison.deltaLabel)
                         .font(deltaFont)
                         .foregroundStyle(comparison.outcomeStatus.tint)
@@ -87,6 +91,8 @@ private struct ProgressOutcomeSummary: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Theme.Spacing.md)
+        .tintedSection(comparison.outcomeStatus.tint, cornerRadius: Theme.CornerRadius.large)
         .accessibilityElement(children: .combine)
     }
 }
@@ -318,7 +324,7 @@ struct ProgressReviewView: View {
                             SectionHeading(title: "Observed changes")
                             VStack(spacing: 0) {
                                 ForEach(Array(review.findings.enumerated()), id: \.element.id) { index, finding in
-                                    ProgressFindingRow(finding: finding, showsRule: index < review.findings.count - 1)
+                                    ProgressFindingRow(finding: finding, showsRule: index > 0)
                                 }
                             }
                         }

@@ -4,6 +4,7 @@ struct HealthPermissionAuditView: View {
     @Environment(\.openURL) private var openURL
     @EnvironmentObject private var healthManager: HealthKitManager
 
+    @State private var needsReviewOnly = false
     @State private var sections: [HealthPermissionAuditSection] = []
     @State private var isLoading = true
     @State private var errorMessage: String?
@@ -50,7 +51,10 @@ struct HealthPermissionAuditView: View {
                         summaryCard
 
                         ForEach(sections) { section in
-                            permissionSectionCard(section)
+                            let visible = section.items.filter { !needsReviewOnly || $0.status == .needsReview }
+                            if !visible.isEmpty {
+                                permissionSectionCard(section, items: visible)
+                            }
                         }
                     }
                 }
@@ -58,6 +62,9 @@ struct HealthPermissionAuditView: View {
                 .padding(.vertical, Theme.Spacing.xl)
                 .contentColumn()
             }
+        }
+        .onChange(of: needsReviewCount) { _, count in
+            if count == 0 { needsReviewOnly = false }
         }
         .navigationTitle("Health permissions")
         .navigationBarTitleDisplayMode(.inline)
@@ -102,73 +109,35 @@ struct HealthPermissionAuditView: View {
     }
 
     private var summaryCard: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text("Summary")
-                .font(Theme.Typography.sectionHeader)
-                .foregroundStyle(Theme.Colors.textPrimary)
-
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Theme.Spacing.md) {
-                    summaryMetrics
-                }
-
-                VStack(spacing: Theme.Spacing.md) {
-                    summaryMetrics
-                }
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            SectionHeading(
+                title: "Requested access",
+                subtitle: "A recorded decision can mean access was allowed or declined."
+            )
+            if needsReviewCount > 0 {
+                AppSegmentedPicker(
+                    title: "Show permissions", selection: $needsReviewOnly,
+                    options: [("All \(totalRequestedCount)", false), ("Needs review \(needsReviewCount)", true)]
+                )
+            } else {
+                Label(SharedFormatters.count(totalRequestedCount, "request"), systemImage: "list.bullet")
+                    .font(Theme.Typography.subheadlineStrong)
+                    .foregroundStyle(Theme.Colors.textSecondary)
             }
-
         }
-        .padding(Theme.Spacing.lg)
-        .softCard()
     }
 
-    @ViewBuilder
-    private var summaryMetrics: some View {
-        summaryMetric(
-            title: "Requested",
-            value: "\(totalRequestedCount)",
-            tint: Theme.Colors.accent
-        )
-
-        summaryMetric(
-            title: "Needs review",
-            value: "\(needsReviewCount)",
-            tint: needsReviewCount == 0 ? Theme.Colors.success : Theme.Colors.warning
-        )
-    }
-
-    private func summaryMetric(title: String, value: String, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Text(title)
-                .font(Theme.Typography.metricLabel)
-                .foregroundStyle(Theme.Colors.textTertiary)
-            Text(value)
-                .font(Theme.Typography.screenTitle)
-                .foregroundStyle(tint)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Theme.Spacing.md)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
-                .fill(Theme.Colors.surfaceRaised)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
-                .strokeBorder(Theme.Colors.border.opacity(0.45), lineWidth: 1)
-        )
-    }
-
-    private func permissionSectionCard(_ section: HealthPermissionAuditSection) -> some View {
+    private func permissionSectionCard(_ section: HealthPermissionAuditSection, items: [HealthPermissionAuditItem]) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             Text(section.title)
-                .font(Theme.Typography.sectionHeader)
+                .font(Theme.Typography.title3)
                 .foregroundStyle(Theme.Colors.textPrimary)
 
             VStack(spacing: 0) {
-                ForEach(Array(section.items.enumerated()), id: \.element.id) { index, item in
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                     permissionRow(item)
 
-                    if index < section.items.count - 1 {
+                    if index < items.count - 1 {
                         Divider()
                             .padding(.leading, 56)
                     }
@@ -179,28 +148,26 @@ struct HealthPermissionAuditView: View {
     }
 
     private func permissionRow(_ item: HealthPermissionAuditItem) -> some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.sm) {
+        HStack(spacing: Theme.Spacing.sm) {
             Image(systemName: statusIcon(for: item.status))
                 .font(Theme.Typography.subheadlineStrong)
                 .foregroundStyle(statusColor(for: item.status))
                 .frame(width: 32, height: 32)
-
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
-                    .font(Theme.Typography.body)
+                    .font(Theme.Typography.bodyBold)
                     .foregroundStyle(Theme.Colors.textPrimary)
-
+                Text(statusTitle(for: item.status))
+                    .font(Theme.Typography.captionStrong)
+                    .foregroundStyle(statusColor(for: item.status))
             }
-
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 0)
             AppHelpButton(title: item.title, message: item.summary)
-            Spacer(minLength: Theme.Spacing.sm)
-
-            Text(statusTitle(for: item.status))
-                .font(Theme.Typography.captionBold)
-                .foregroundStyle(statusColor(for: item.status))
-                .multilineTextAlignment(.trailing)
         }
-        .padding()
+        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.vertical, Theme.Spacing.sm)
     }
 
     private var loadingCard: some View {
@@ -209,7 +176,7 @@ struct HealthPermissionAuditView: View {
                 .tint(Theme.Colors.accent)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("Checking Health permissions...")
+                Text("Checking Health permissions…")
                     .font(Theme.Typography.body)
                     .foregroundStyle(Theme.Colors.textPrimary)
             }
@@ -263,7 +230,7 @@ struct HealthPermissionAuditView: View {
         case .needsReview:
             return Theme.Colors.warning
         case .decisionRecorded:
-            return Theme.Colors.success
+            return Theme.Colors.textSecondary
         case .unavailable:
             return Theme.Colors.textTertiary
         }

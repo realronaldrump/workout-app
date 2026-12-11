@@ -112,7 +112,8 @@ struct WorkoutDetailView: View {
     @EnvironmentObject var variantEngine: WorkoutVariantEngine
     @EnvironmentObject var similarityEngine: WorkoutSimilarityEngine
     @EnvironmentObject var sessionManager: WorkoutSessionManager
-    // Removed local healthData state to use source of truth
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showsRecordsOnly = false
     @State private var showingSyncError = false
     @State private var syncErrorMessage = ""
     @State private var selectedExercise: ExerciseSelection?
@@ -146,20 +147,6 @@ struct WorkoutDetailView: View {
         cachedSimilarityReview
     }
 
-    private func workoutDateTimeToolbarText(for date: Date) -> String {
-        // Keep this compact so it fits in the nav-bar trailing container across screens/split views.
-        let calendar = Calendar.current
-        let now = Date()
-        let includeYear = calendar.component(.year, from: date) != calendar.component(.year, from: now)
-
-        let datePart = includeYear
-            ? date.formatted(.dateTime.year().month(.abbreviated).day())
-            : date.formatted(.dateTime.month(.abbreviated).day())
-
-        let timePart = date.formatted(.dateTime.hour().minute())
-        return "\(datePart) at \(timePart)"
-    }
-
     var body: some View {
         let workout = resolvedWorkout
         ZStack {
@@ -172,9 +159,30 @@ struct WorkoutDetailView: View {
                     summaryCard(for: workout)
 
                     VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                        SectionHeading(title: "Exercises")
+                        SectionHeading(title: "Exercises") {
+                            if !personalRecordExerciseIDs.isEmpty {
+                                Button {
+                                    withAnimation(reduceMotion ? nil : Theme.Animation.smooth) {
+                                        showsRecordsOnly.toggle()
+                                    }
+                                    Haptics.selection()
+                                } label: {
+                                    Label(showsRecordsOnly ? "Show all" : "PRs only",
+                                          systemImage: showsRecordsOnly ? "line.3.horizontal.decrease.circle.fill" : "trophy")
+                                        .font(Theme.Typography.subheadlineStrong)
+                                        .foregroundStyle(Theme.Colors.accent)
+                                        .frame(minHeight: Theme.Layout.minimumTapTarget)
+                                }
+                                .buttonStyle(AppInteractionButtonStyle())
+                                .accessibilityAddTraits(showsRecordsOnly ? .isSelected : [])
+                                .accessibilityIdentifier("workout-filter-records")
+                            }
+                        }
 
-                        ForEach(workout.exercises) { exercise in
+                        let exercises = showsRecordsOnly
+                            ? workout.exercises.filter { personalRecordExerciseIDs.contains($0.id) }
+                            : workout.exercises
+                        ForEach(exercises) { exercise in
                             ExerciseCard(
                                 exercise: exercise,
                                 personalRecordDate: personalRecordExerciseIDs.contains(exercise.id)
@@ -230,7 +238,7 @@ struct WorkoutDetailView: View {
                     .accessibilityHint("Edit this workout")
                 }
 
-                AppToolbarButton(title: "Repeat", systemImage: "arrow.counterclockwise", variant: .neutral) {
+                AppToolbarButton(title: "Repeat", systemImage: "arrow.counterclockwise", variant: .accent) {
                     repeatThisWorkout()
                     Haptics.selection()
                 }
@@ -304,46 +312,43 @@ struct WorkoutDetailView: View {
     private func workoutHeader(_ workout: Workout) -> some View {
         let parts = SharedFormatters.workoutTitleParts(workout.name)
         let recordCount = personalRecordExerciseIDs.count
+        let category = plateCategory(for: workout)
+        let gymID = annotationsManager.annotation(for: workout.id)?.gymProfileId
+        let gym = gymProfilesManager.gymName(for: gymID) ?? parts.place
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
+            : AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
         return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            HStack(spacing: Theme.Spacing.sm) {
+            layout {
                 HStack(spacing: 6) {
-                    PlateMark(category: plateCategory(for: workout), height: 16)
-                    Text(plateCategory(for: workout).title)
-                        .font(Theme.Typography.caption2Bold)
+                    PlateMark(category: category, height: 16)
+                    Text(category.title)
+                        .font(Theme.Typography.subheadlineStrong)
                         .foregroundStyle(Theme.Colors.textPrimary)
                 }
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(
-                    RoundedRectangle(cornerRadius: Theme.CornerRadius.tag, style: .continuous)
-                        .fill(Theme.Colors.panelStrong)
-                )
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(plateCategory(for: workout).title) session")
-
+                .accessibilityLabel("\(category.title) session")
                 if recordCount > 0 {
                     PRTag(text: recordCount == 1 ? "1 PR" : "\(recordCount) PRs")
-                        .accessibilityLabel(recordCount == 1 ? "1 personal record" : "\(recordCount) personal records")
+                        .accessibilityLabel(SharedFormatters.count(recordCount, "personal record"))
                 }
             }
-
             Text(parts.title)
-                .font(Theme.Typography.displayHero)
+                .font(Theme.Typography.screenTitle)
                 .foregroundStyle(Theme.Colors.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
 
-            Text(headerMeta(for: workout, place: parts.place))
-                .font(Theme.Typography.callout)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+            layout {
+                Label(workout.date.formatted(.dateTime.weekday(.wide).hour().minute()), systemImage: "clock")
+                if let gym {
+                    Label(gym, systemImage: "mappin")
+                }
+            }
+            .font(Theme.Typography.subheadline)
+            .foregroundStyle(Theme.Colors.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
         }
-    }
-
-    private func headerMeta(for workout: Workout, place: String?) -> String {
-        let when = workoutDateTimeToolbarText(for: workout.date)
-        guard let place else { return when + "." }
-        return "\(place). \(when)."
     }
 
     /// What the session mostly trained, for the plate tag.
@@ -359,9 +364,19 @@ struct WorkoutDetailView: View {
             Haptics.selection()
         } label: {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                HStack(spacing: Theme.Spacing.sm) {
+                    Label("Session breakdown", systemImage: "chart.bar.fill")
+                        .font(Theme.Typography.subheadlineStrong)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(Theme.Iconography.small)
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(Theme.Colors.accent)
+
                 let statsLayout = dynamicTypeSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.md))
-                    : AnyLayout(StatColumns())
+                    : AnyLayout(StatColumns(spacing: Theme.Spacing.sm))
                 statsLayout {
                     summaryStat(
                         title: "time",
@@ -383,7 +398,8 @@ struct WorkoutDetailView: View {
                     )
                 }
 
-                if let comparison = cachedComparison {
+                if let comparison = cachedComparison,
+                   comparison.volumeDelta != nil || comparison.durationDelta != nil {
                     Rectangle()
                         .fill(Theme.Colors.rule)
                         .frame(height: 1)
@@ -393,14 +409,6 @@ struct WorkoutDetailView: View {
                         comparisonContent(comparison, stacked: true)
                     }
                 }
-
-                HStack(spacing: 3) {
-                    Text("Session breakdown")
-                        .font(Theme.Typography.subheadlineStrong)
-                    Image(systemName: "chevron.right")
-                        .font(Theme.Typography.microLabel)
-                }
-                .foregroundStyle(Theme.Colors.textPrimary)
             }
             .padding(Theme.Spacing.lg)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -498,9 +506,22 @@ struct WorkoutDetailView: View {
                         showingWorkoutHealthInsights = true
                     },
                     content: {
-                        HealthDataView(healthData: data)
+                        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                            Text("View health details")
+                                .font(Theme.Typography.headline)
+                                .foregroundStyle(Theme.Colors.accent)
+                                .padding(.trailing, Theme.Spacing.lg)
+                            HealthDataSummaryView(healthData: data)
+                            Text("Synced \(data.syncedAt.formatted(.relative(presentation: .named)))")
+                                .font(Theme.Typography.caption)
+                                .foregroundStyle(Theme.Colors.textSecondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(Theme.Spacing.lg)
+                        .softCard()
                     }
                 )
+                .accessibilityIdentifier("workout-health-details")
             } else {
                 noHealthDataCard
             }
@@ -588,6 +609,7 @@ struct WorkoutDetailView: View {
             cachedComparison = state.comparison
             personalRecordExerciseIDs = state.personalRecordExerciseIDs
             personalRecordSetIDs = state.personalRecordSetIDs
+            if personalRecordExerciseIDs.isEmpty { showsRecordsOnly = false }
         }
     }
 

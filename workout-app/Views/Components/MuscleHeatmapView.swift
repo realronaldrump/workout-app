@@ -1,386 +1,201 @@
 import SwiftUI
 
-/// Visual muscle group display showing workout frequency by muscle group
-/// Warm, vibrant design with glassmorphism
+/// A common scale lets short and long bars be compared directly. Each bar opens
+/// its contributing lifts in place, even near the top of a long list.
 struct MuscleHeatmapView: View {
-    let dataManager: WorkoutDataManager
+    @ObservedObject var dataManager: WorkoutDataManager
     let dateRange: DateInterval
-    var rangeLabel: String?
-    var onOpen: (() -> Void)?
+    @ObservedObject private var metadata = ExerciseMetadataManager.shared
+    @ObservedObject private var relationships = ExerciseRelationshipManager.shared
+    @EnvironmentObject private var annotations: WorkoutAnnotationsManager
+    @EnvironmentObject private var gyms: GymProfilesManager
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var selectedMuscle: MuscleTag?
+    @State private var selectedExercise: ExerciseSelection?
+    @State private var rows: [MuscleWork] = []
+    @State private var order = Order.sets
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var selectedMuscleTag: MuscleTag?
-    @State private var isAppearing = false
-
-    private var muscleGridColumns: [GridItem] {
-        if dynamicTypeSize.isAccessibilitySize {
-            return [GridItem(.flexible())]
-        }
-        return [
-            GridItem(.flexible(), spacing: Theme.Spacing.md),
-            GridItem(.flexible(), spacing: Theme.Spacing.md),
-            GridItem(.flexible(), spacing: Theme.Spacing.md)
-        ]
+    private enum Order: String, CaseIterable {
+        case sets = "Most sets"
+        case name = "Name"
     }
 
-    private var muscleGroupStats: [MuscleTag: MuscleStats] {
-        calculateMuscleStats()
+    private struct MuscleWork: Identifiable {
+        let tag: MuscleTag
+        var byExercise: [String: Double] = [:]
+        var latest: Date?
+        var id: String { tag.id }
+        var sets: Double { byExercise.values.reduce(0, +) }
     }
 
-    private var dateRangeLabel: String {
-        if let rangeLabel {
-            return rangeLabel
-        }
-
-        let calendar = Calendar.current
-        let days = calendar.dateComponents([.day], from: dateRange.start, to: dateRange.end).day ?? 0
-
-        if days <= 7 {
-            return "This week"
-        } else if days <= 31 {
-            return "This month"
-        } else if days <= 93 {
-            return "3 months"
-        } else if days <= 366 {
-            return "This year"
-        } else {
-            return "All time"
+    private var sortedRows: [MuscleWork] {
+        rows.sorted {
+            if order == .sets, $0.sets != $1.sets { return $0.sets > $1.sets }
+            return $0.tag.displayName.localizedCaseInsensitiveCompare($1.tag.displayName) == .orderedAscending
         }
     }
 
     var body: some View {
-        let stats = muscleGroupStats
-        let builtInTags = MuscleGroup.allCases.map { MuscleTag.builtIn($0) }
-        let customTags = stats.keys
-            .filter { $0.kind == .custom }
-            .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
-        let tags = builtInTags + customTags
+        let peak = rows.map(\.sets).max() ?? 0
+        let activeCount = rows.filter { $0.sets > 0 }.count
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            SectionHeading(
+                title: "Muscle sets",
+                subtitle: "\(activeCount) of \(rows.count) groups trained",
+                help: "A primary set counts as one and a secondary set counts as half. Each bar is scaled to the most trained group."
+            )
+            TimeRangePillPicker(
+                options: Order.allCases, selected: $order, label: { $0.rawValue },
+                selectionHint: "Sorts muscle groups", controlTitle: "Sort muscles", controlIcon: "arrow.up.arrow.down"
+            )
 
-        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-            // Header
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    muscleBalanceTitle
-                    Spacer()
-                    dateRangeText
-                    detailsButton
-                }
-
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    HStack {
-                        muscleBalanceTitle
-                        Spacer()
-                        detailsButton
-                    }
-                    dateRangeText
-                }
+            if peak == 0 {
+                Text("No tagged sets in this period.")
+                    .font(Theme.Typography.body)
+                    .foregroundStyle(Theme.Colors.textSecondary)
             }
 
-            // Muscle group grid
-            LazyVGrid(columns: muscleGridColumns, spacing: Theme.Spacing.md) {
-                ForEach(tags, id: \.id) { tag in
-                    MuscleGroupTile(
-                        muscleGroup: tag,
-                        stats: stats[tag],
-                        isSelected: selectedMuscleTag?.id == tag.id
-                    ) {
-                        withAnimation(Theme.Animation.spring) {
-                            selectedMuscleTag = selectedMuscleTag?.id == tag.id ? nil : tag
-                        }
-                    }
+            VStack(spacing: 0) {
+                ForEach(Array(sortedRows.enumerated()), id: \.element.id) { index, row in
+                    muscleRow(row, peak: peak, showsRule: index > 0)
                 }
             }
-
-            // Selected detail
-            if let selected = selectedMuscleTag, let stats = stats[selected] {
-                MuscleDetailView(muscleGroup: selected, stats: stats)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-            }
+            .padding(.horizontal, Theme.Spacing.md)
+            .softCard()
         }
-        .padding(Theme.Spacing.lg)
-        .softCard(cornerRadius: Theme.CornerRadius.large, elevation: 2)
-        .opacity(isAppearing ? 1 : 0)
-        .onAppear {
-            withAnimation(Theme.Animation.spring) {
-                isAppearing = true
-            }
+        .onAppear(perform: loadRows)
+        .onChange(of: dataManager.datasetRevision) { _, _ in loadRows() }
+        .onChange(of: dateRange) { _, _ in loadRows() }
+        .onChange(of: metadata.muscleAssignmentOverrides) { _, _ in loadRows() }
+        .onChange(of: relationships.relationships) { _, _ in loadRows() }
+        .navigationDestination(item: $selectedExercise) { exercise in
+            ExerciseDetailView(
+                exerciseName: exercise.id, dataManager: dataManager,
+                annotationsManager: annotations, gymProfilesManager: gyms
+            )
         }
     }
 
-    private var muscleBalanceTitle: some View {
-        HStack {
-            Text("Muscle sets")
-                .font(Theme.Typography.sectionHeader2)
-                .foregroundColor(Theme.Colors.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            AppHelpButton(title: "Muscle sets", message: "Primary muscles count as one set. Secondary muscles count as half a set.")
-        }
-    }
-
-    private var dateRangeText: some View {
-        Text(dateRangeLabel)
-            .font(Theme.Typography.caption)
-            .foregroundColor(Theme.Colors.textTertiary)
-    }
-
-    @ViewBuilder
-    private var detailsButton: some View {
-        if let onOpen {
+    private func muscleRow(_ row: MuscleWork, peak: Double, showsRule: Bool) -> some View {
+        let selected = selectedMuscle == row.tag
+        let count = MuscleContributionPolicy.formattedEffectiveSets(row.sets)
+        return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             Button {
                 Haptics.selection()
-                onOpen()
+                withAnimation(reduceMotion ? nil : Theme.Animation.quick) {
+                    selectedMuscle = selected ? nil : row.tag
+                }
             } label: {
-                Image(systemName: "chevron.right")
-                    .font(Theme.Typography.captionStrong)
-                    .foregroundStyle(Theme.Colors.textTertiary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Muscle balance details")
-        }
-    }
-
-    private func calculateMuscleStats() -> [MuscleTag: MuscleStats] {
-        let recentWorkouts = dataManager.workouts.filter { dateRange.contains($0.date) }
-        let resolver = ExerciseIdentityResolver.current
-        // swiftlint:disable:next large_tuple
-        var muscleGroupData: [MuscleTag: (sets: Double, exercises: Set<String>, lastDate: Date?)] = [:]
-
-        for group in MuscleGroup.allCases {
-            muscleGroupData[MuscleTag.builtIn(group)] = (sets: 0, exercises: [], lastDate: nil)
-        }
-
-        for workout in recentWorkouts {
-            for exercise in ExerciseAggregation.aggregateExercises(in: workout, resolver: resolver) {
-                let assignments = ExerciseMetadataManager.shared.resolvedAssignments(for: exercise.name)
-                guard !assignments.isEmpty else { continue }
-
-                for assignment in assignments {
-                    let tag = assignment.tag
-                    var current = muscleGroupData[tag] ?? (sets: 0, exercises: [], lastDate: nil)
-                    current.sets += MuscleContributionPolicy.effectiveSets(
-                        setCount: exercise.sets.count,
-                        assignment: assignment
-                    )
-                    current.exercises.insert(exercise.name)
-                    if current.lastDate.map({ workout.date > $0 }) ?? true { current.lastDate = workout.date }
-                    muscleGroupData[tag] = current
-                }
-            }
-        }
-
-        var result: [MuscleTag: MuscleStats] = [:]
-        let maxSets = muscleGroupData.values.map { $0.sets }.max() ?? 1
-
-        for (group, data) in muscleGroupData {
-            let intensity = maxSets > 0 ? data.sets / maxSets : 0
-            result[group] = MuscleStats(
-                totalSets: data.sets,
-                exerciseCount: data.exercises.count,
-                exercises: Array(data.exercises),
-                intensity: intensity,
-                lastWorked: data.lastDate
-            )
-        }
-
-        return result
-    }
-}
-
-struct MuscleStats {
-    let totalSets: Double
-    let exerciseCount: Int
-    let exercises: [String]
-    let intensity: Double
-    let lastWorked: Date?
-}
-
-struct MuscleGroupTile: View {
-    let muscleGroup: MuscleTag
-    let stats: MuscleStats?
-    let isSelected: Bool
-    let onTap: () -> Void
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    private var color: Color {
-        muscleGroup.tint
-    }
-
-    /// Share of the busiest muscle's work. Magnitude reads on one hue (the brand
-    /// accent) so the grid works as a heatmap; the muscle's own color is identity only.
-    private var intensity: Double {
-        guard let stats, stats.totalSets > 0 else { return 0 }
-        return min(max(stats.intensity, 0), 1)
-    }
-
-    var body: some View {
-        Button(action: onTap) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(color)
-                        .frame(width: 8, height: 8)
-                        .accessibilityHidden(true)
-                    Text(muscleGroup.shortName)
-                        .font(Theme.Typography.captionBold)
-                        .foregroundColor(Theme.Colors.textPrimary)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                        .minimumScaleFactor(0.8)
-                }
-
-                if let stats = stats, stats.totalSets > 0 {
-                    Text(MuscleContributionPolicy.formattedEffectiveSets(stats.totalSets))
-                        .font(Theme.Typography.title2)
-                        .foregroundColor(Theme.Colors.textPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                } else {
-                    Text("0")
-                        .font(Theme.Typography.title2)
-                        .foregroundColor(Theme.Colors.textTertiary)
-                }
-
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(Theme.Colors.border.opacity(0.35))
-                        Capsule()
-                            .fill(Theme.Colors.accent)
-                            .frame(width: intensity > 0 ? max(proxy.size.width * CGFloat(intensity), 4) : 0)
+                VStack(spacing: Theme.Spacing.sm) {
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
+                        Text(row.tag.displayName)
+                            .font(Theme.Typography.headline)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                        Text(count)
+                            .font(Theme.Typography.numberSmall)
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                        Image(systemName: "chevron.down")
+                            .font(Theme.Iconography.small)
+                            .rotationEffect(.degrees(selected ? 180 : 0))
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .accessibilityHidden(true)
                     }
-                }
-                .frame(height: 4)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Theme.Spacing.md)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
-                    .fill(Theme.Colors.accent.opacity(0.03 + intensity * 0.16))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
-                    .strokeBorder(
-                        isSelected ? Theme.Colors.accent : Theme.Colors.border.opacity(0.45),
-                        lineWidth: isSelected ? 1.5 : 1
-                    )
-            )
-        }
-        .buttonStyle(ScaleButtonStyle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(muscleGroup.displayName)
-        .accessibilityValue(
-            stats.map {
-                "\(MuscleContributionPolicy.formattedEffectiveSets($0.totalSets)) effective sets across \($0.exerciseCount) exercises"
-            } ?? "No effective sets"
-        )
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-    }
-}
-
-struct MuscleDetailView: View {
-    let muscleGroup: MuscleTag
-    let stats: MuscleStats
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            // Header
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    muscleDetailTitle
-                    Spacer()
-                    lastWorkedText
-                }
-
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    muscleDetailTitle
-                    lastWorkedText
-                }
-            }
-
-            // Stats row
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Theme.Spacing.xl) {
-                    detailStats
-                    Spacer()
-                    intensityIndicator
-                }
-
-                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                    detailStats
-                    intensityIndicator
-                }
-            }
-
-            // Exercise list
-            if !stats.exercises.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        ForEach(stats.exercises.sorted(), id: \.self) { exercise in
-                            Text(exercise)
-                                .font(Theme.Typography.caption)
-                                .foregroundColor(Theme.Colors.textSecondary)
-                                .padding(.horizontal, Theme.Spacing.sm)
-                                .padding(.vertical, Theme.Spacing.xs)
-                                .background(Theme.Colors.surface)
-                                .cornerRadius(Theme.CornerRadius.small)
-                        }
+                    .foregroundStyle(row.sets > 0 ? Theme.Colors.textPrimary : Theme.Colors.textMuted)
+                    GeometryReader { proxy in
+                        Capsule().fill(Theme.Colors.panelStrong)
+                            .overlay(alignment: .leading) {
+                                Capsule()
+                                    .fill(row.tag.tint.gradient)
+                                    .frame(width: peak > 0 ? proxy.size.width * row.sets / peak : 0)
+                            }
                     }
+                    .frame(height: 7)
                 }
+                .frame(minHeight: Theme.Layout.minimumTapTarget)
+                .contentShape(.rect)
+            }
+            .buttonStyle(AppInteractionButtonStyle())
+            .accessibilityLabel(row.tag.displayName)
+            .accessibilityValue("\(count) effective sets, \(selected ? "expanded" : "collapsed")")
+            .accessibilityHint("Shows which exercises contributed.")
+
+            if selected {
+                exerciseBreakdown(row)
             }
         }
-        .padding(Theme.Spacing.lg)
-        .softCard(elevation: 2)
-    }
-
-    private var muscleDetailTitle: some View {
-        Text(muscleGroup.displayName)
-            .font(Theme.Typography.headline)
-            .foregroundColor(Theme.Colors.textPrimary)
+        .ledgerRow(showsRule: showsRule)
     }
 
     @ViewBuilder
-    private var lastWorkedText: some View {
-        if let lastDate = stats.lastWorked {
-            Text("Last worked \(lastDate.formatted(date: .abbreviated, time: .omitted))")
+    private func exerciseBreakdown(_ row: MuscleWork) -> some View {
+        let names = row.byExercise.keys.sorted { first, second in
+            let firstSets = row.byExercise[first, default: 0]
+            let secondSets = row.byExercise[second, default: 0]
+            return firstSets == secondSets ? first < second : firstSets > secondSets
+        }
+        if let latest = row.latest {
+            Text("\(SharedFormatters.count(names.count, "exercise")) · Last trained \(latest.formatted(date: .abbreviated, time: .omitted))")
                 .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.textTertiary)
+                .foregroundStyle(Theme.Colors.textSecondary)
+        }
+        if names.isEmpty {
+            NavigationLink {
+                ExerciseListView(dataManager: dataManager, muscle: row.tag)
+            } label: {
+                TextLinkLabel(title: "Browse exercise history")
+            }
+        } else {
+            VStack(spacing: 0) {
+                ForEach(names, id: \.self) { name in
+                    Button {
+                        selectedExercise = ExerciseSelection(id: name)
+                    } label: {
+                        HStack(spacing: Theme.Spacing.sm) {
+                            Text(name)
+                                .font(Theme.Typography.subheadlineStrong)
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: Theme.Spacing.xs)
+                            Text(MuscleContributionPolicy.formattedEffectiveSets(row.byExercise[name, default: 0]))
+                                .font(Theme.Typography.subheadlineBold)
+                                .monospacedDigit()
+                            Image(systemName: "chevron.right")
+                                .font(Theme.Iconography.small)
+                                .accessibilityHidden(true)
+                        }
+                        .foregroundStyle(Theme.Colors.accent)
+                        .frame(minHeight: Theme.Layout.minimumTapTarget)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(AppInteractionButtonStyle())
+                    .accessibilityHint("Opens exercise history.")
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.sm)
+            .softCard(cornerRadius: Theme.CornerRadius.medium, elevation: 0)
         }
     }
 
-    private var detailStats: some View {
-        HStack(spacing: dynamicTypeSize.isAccessibilitySize ? Theme.Spacing.lg : Theme.Spacing.xl) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(MuscleContributionPolicy.formattedEffectiveSets(stats.totalSets))
-                    .font(Theme.Typography.number)
-                    .foregroundColor(muscleGroup.tint)
-                Text("effective sets")
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.textSecondary)
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(stats.exerciseCount)")
-                    .font(Theme.Typography.number)
-                    .foregroundColor(Theme.Colors.textPrimary)
-                Text("exercises")
-                    .font(Theme.Typography.caption)
-                    .foregroundColor(Theme.Colors.textSecondary)
-            }
-        }
-    }
-
-    private var intensityIndicator: some View {
-        HStack(spacing: 3) {
-            ForEach(0..<5, id: \.self) { index in
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(Double(index) / 5.0 < stats.intensity ? muscleGroup.tint : Theme.Colors.surface)
-                    .frame(width: 8, height: 20)
+    private func loadRows() {
+        let resolver = relationships.resolverSnapshot()
+        var work = Dictionary(uniqueKeysWithValues: MuscleGroup.allCases.map {
+            let tag = MuscleTag.builtIn($0)
+            return (tag, MuscleWork(tag: tag))
+        })
+        for workout in dataManager.workouts where dateRange.contains(workout.date) {
+            for exercise in ExerciseAggregation.aggregateExercises(in: workout, resolver: resolver) {
+                for assignment in metadata.resolvedAssignments(for: exercise.name) {
+                    let tag = assignment.tag
+                    var row = work[tag] ?? MuscleWork(tag: tag)
+                    row.byExercise[exercise.name, default: 0] += MuscleContributionPolicy.effectiveSets(
+                        setCount: exercise.sets.count, assignment: assignment
+                    )
+                    row.latest = max(row.latest ?? workout.date, workout.date)
+                    work[tag] = row
+                }
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Relative training intensity")
-        .accessibilityValue("\(Int(round(stats.intensity * 100))) percent")
+        rows = Array(work.values)
     }
 }

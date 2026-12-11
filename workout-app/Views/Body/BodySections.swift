@@ -98,7 +98,7 @@ struct BodyChartReadout: View {
             if let selection {
                 Text(BodyFormat.weekdayDate(selection.day))
                     .font(Theme.Typography.headline)
-                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .foregroundStyle(series.kind == .weight ? BodyFormat.weightTint : BodyFormat.bodyFatTint)
                 if let reading = selection.reading {
                     Text("Recorded \(BodyFormat.value(reading, kind: series.kind)) · Avg. \(BodyFormat.value(selection.trend, kind: series.kind))")
                     .font(Theme.Typography.subheadline)
@@ -109,6 +109,9 @@ struct BodyChartReadout: View {
                 Text(summary)
                     .font(Theme.Typography.subheadlineStrong)
                     .foregroundStyle(Theme.Colors.textPrimary)
+                Text("Drag across the chart for daily readings")
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(Theme.Colors.textSecondary)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 42, alignment: .topLeading)
@@ -192,8 +195,8 @@ struct BodyChangeSection: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: Theme.Spacing.xs) {
                         Text(title)
-                            .font(Theme.Typography.callout)
-                            .foregroundStyle(Theme.Colors.textPrimary)
+                            .font(Theme.Typography.calloutStrong)
+                            .foregroundStyle(Theme.Colors.accent)
                         if start != nil {
                             Image(systemName: "pencil")
                                 .font(Theme.Typography.caption2)
@@ -302,6 +305,8 @@ struct BodyGoalSection: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .padding(Theme.Spacing.lg)
+        .softCard()
     }
 
     private var summary: String {

@@ -1,175 +1,207 @@
 import SwiftUI
 
-/// A week-by-week intensity grid for a single metric.
-///
-/// The timeline chart answers "how much"; this answers "when, and did I miss any".
-/// Empty cells are drawn as empty rather than skipped, which makes sync gaps
-/// obvious instead of silently dragging the averages down.
+/// A fixed-height calendar keeps weekday labels readable even when viewing six months.
+/// The entire grid is one adjustable control, so a tiny square is never the only target.
 struct MetricCalendarGrid: View {
-
     let metric: HealthMetric
     let analysis: MetricSeriesAnalysis
+    var domain: ClosedRange<Date>?
     var maxWeeks: Int = 26
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var selection: Date?
     private var calendar: Calendar { .current }
+    private let gap: CGFloat = 3
+    private let rowHeight: CGFloat = 18
 
     private struct Cell: Identifiable {
         let date: Date
         let value: Double?
         let isToday: Bool
-        let isFuture: Bool
+        let inRange: Bool
         var id: Date { date }
     }
 
-    private struct Week: Identifiable {
-        let start: Date
-        let cells: [Cell]
-        var id: Date { start }
-    }
-
     var body: some View {
-        let weeks = buildWeeks()
-
+        let cells = buildDays()
+        let days = cells.filter(\.inRange)
+        let selected = days.first { $0.date == selection }
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            header
+            SectionHeading(title: "Daily history", subtitle: coverageSentence)
 
-            if weeks.isEmpty {
-                Text("Not enough history yet.")
-                    .font(Theme.Typography.footnote)
-                    .foregroundStyle(Theme.Colors.textTertiary)
-            } else {
-                // Cells grow to fill the card rather than huddling in the top-left
-                // corner when the range is only a handful of weeks.
-                ViewThatFits(in: .horizontal) {
-                    grid(weeks: weeks, side: sideLength(for: weeks.count, available: 320))
-                    grid(weeks: weeks, side: sideLength(for: weeks.count, available: 260))
-                    grid(weeks: weeks, side: 10)
+            if let first = days.first, let last = days.last {
+                HStack {
+                    Text(first.date.formatted(date: .abbreviated, time: .omitted))
+                    Spacer(minLength: Theme.Spacing.sm)
+                    Text(last.date.formatted(date: .abbreviated, time: .omitted))
+                        .multilineTextAlignment(.trailing)
                 }
+                .font(Theme.Typography.caption)
+                .foregroundStyle(Theme.Colors.textSecondary)
+
+                grid(cells, selected: selected)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(metric.title) daily history")
+                    .accessibilityValue(selected.map(reading) ?? coverageSentence)
+                    .accessibilityHint("Swipe up or down to inspect individual days.")
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment: step(1, through: days)
+                        case .decrement: step(-1, through: days)
+                        @unknown default: break
+                        }
+                    }
 
                 legend
+                HStack(spacing: Theme.Spacing.xs) {
+                    Button { step(-1, through: days) } label: {
+                        arrow("chevron.backward")
+                    }
+                    .accessibilityLabel("Previous day")
+                    .disabled(selected?.date == first.date)
+
+                    Text(selected.map(reading) ?? "Tap a day to see its value")
+                        .font(Theme.Typography.footnoteStrong)
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .frame(maxWidth: .infinity)
+                        .multilineTextAlignment(.center)
+
+                    Button { step(1, through: days) } label: {
+                        arrow("chevron.forward")
+                    }
+                    .accessibilityLabel("Next day")
+                    .disabled(selected?.date == last.date)
+                }
+                .buttonStyle(AppInteractionButtonStyle())
+                .background(Theme.Colors.panelInset, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
+            } else {
+                Text("No recorded days in this range.")
+                    .font(Theme.Typography.footnote)
+                    .foregroundStyle(Theme.Colors.textSecondary)
             }
         }
+        .onChange(of: domain) { selection = nil }
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Text("Daily history")
-                .font(Theme.Typography.sectionHeader2)
-                .foregroundStyle(Theme.Colors.textPrimary)
+    private func arrow(_ systemName: String) -> some View {
+        Image(systemName: systemName)
+            .font(Theme.Iconography.mediumStrong)
+            .foregroundStyle(Theme.Colors.accent)
+            .frame(width: Theme.Layout.minimumTapTarget, height: Theme.Layout.minimumTapTarget)
+            .contentShape(.rect)
+    }
 
-            Text(coverageSentence)
-                .font(Theme.Typography.footnote)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+    private func step(_ offset: Int, through days: [Cell]) {
+        let index = days.firstIndex { $0.date == selection } ?? (offset > 0 ? -1 : days.count)
+        guard days.indices.contains(index + offset) else { return }
+        select(days[index + offset])
+    }
+
+    private func select(_ cell: Cell) {
+        guard cell.inRange, cell.date != selection else { return }
+        selection = cell.date
+        Haptics.selection()
+    }
+
+    private func reading(_ cell: Cell) -> String {
+        let date = cell.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+        let value = cell.value.map(metric.formatWithUnit) ?? "No data"
+        return "\(date) · \(value)"
     }
 
     private var coverageSentence: String {
         let recorded = analysis.samples.count
-        let total = analysis.calendarDayCount
-        guard total > 0 else { return "No readings" }
-        let missing = max(0, total - recorded)
-        if missing == 0 {
-            return "\(total) days recorded"
-        }
-        return "\(recorded) of \(total) days recorded"
+        let total = max(analysis.calendarDayCount, recorded)
+        return recorded == total ? "\(total) days recorded" : "\(recorded) of \(total) days recorded"
     }
 
-    private func sideLength(for weekCount: Int, available: CGFloat) -> CGFloat {
-        let spacing = Self.cellSpacing
-        let usable = available - Self.labelWidth - spacing * CGFloat(max(weekCount - 1, 0))
-        return min(30, max(9, usable / CGFloat(max(weekCount, 1))))
-    }
-
-    private func grid(weeks: [Week], side: CGFloat) -> some View {
-        HStack(alignment: .top, spacing: Self.cellSpacing) {
-            VStack(spacing: Self.cellSpacing) {
-                ForEach(weekdayLabels, id: \.offset) { entry in
-                    Text(entry.element)
-                        .font(Theme.Typography.microLabel)
-                        .foregroundStyle(Theme.Colors.textTertiary)
-                        .frame(width: Self.labelWidth, height: side, alignment: .trailing)
+    private func grid(_ cells: [Cell], selected: Cell?) -> some View {
+        let weekCount = cells.count / 7
+        let symbols = calendar.veryShortWeekdaySymbols
+        let firstWeekday = calendar.firstWeekday
+        return HStack(spacing: gap) {
+            VStack(spacing: gap) {
+                ForEach(0..<7, id: \.self) { offset in
+                    Text(symbols[(firstWeekday - 1 + offset) % 7])
+                        .font(Theme.Typography.caption2Bold)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                        .frame(width: 20, height: rowHeight)
                 }
             }
-
-            ForEach(weeks) { week in
-                VStack(spacing: Self.cellSpacing) {
-                    ForEach(week.cells) { cell in
-                        cellView(cell, side: side)
+            GeometryReader { proxy in
+                let pitch = (proxy.size.width + gap) / CGFloat(max(weekCount, 1))
+                let width = max(1, pitch - gap)
+                HStack(spacing: gap) {
+                    ForEach(0..<weekCount, id: \.self) { week in
+                        VStack(spacing: gap) {
+                            ForEach(0..<7, id: \.self) { weekday in
+                                let cell = cells[week * 7 + weekday]
+                                cellView(cell, width: width, isSelected: cell.date == selected?.date)
+                            }
+                        }
                     }
                 }
+                .contentShape(.rect)
+                .onTapGesture(coordinateSpace: .local) { point in
+                    let column = Int(point.x / pitch)
+                    let row = Int(point.y / (rowHeight + gap))
+                    let index = column * 7 + row
+                    if cells.indices.contains(index) { select(cells[index]) }
+                }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: rowHeight * 7 + gap * 6)
     }
-
-    /// Row labels follow the locale's first weekday so they line up with the cells.
-    private var weekdayLabels: [(offset: Int, element: String)] {
-        let symbols = calendar.veryShortWeekdaySymbols
-        let first = calendar.firstWeekday
-        return (0..<7).map { offset in
-            let index = (first - 1 + offset) % 7
-            return (offset, symbols.indices.contains(index) ? symbols[index] : "")
-        }
-    }
-
-    private static let cellSpacing: CGFloat = 3
-    private static let labelWidth: CGFloat = 16
 
     private var legend: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            Text("Lower")
-                .font(Theme.Typography.caption2)
-                .foregroundStyle(Theme.Colors.textTertiary)
-
-            HStack(spacing: 3) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
+            : AnyLayout(HStackLayout(spacing: Theme.Spacing.md))
+        return layout {
+            HStack(spacing: 4) {
+                Text("Lower")
                 ForEach([0.18, 0.38, 0.62, 1.0], id: \.self) { level in
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    RoundedRectangle(cornerRadius: 3)
                         .fill(metric.accentColor.opacity(level))
                         .frame(width: 12, height: 12)
                 }
+                Text("Higher")
             }
-
-            Text("Higher")
-                .font(Theme.Typography.caption2)
-                .foregroundStyle(Theme.Colors.textTertiary)
-
-            Spacer(minLength: 0)
-
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
             HStack(spacing: 5) {
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .strokeBorder(Theme.Colors.border, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 3)
+                    .strokeBorder(Theme.Colors.decorativeSubtle, lineWidth: 1)
                     .frame(width: 12, height: 12)
                 Text("No data")
-                    .font(Theme.Typography.caption2)
-                    .foregroundStyle(Theme.Colors.textTertiary)
             }
         }
+        .font(Theme.Typography.caption2)
+        .foregroundStyle(Theme.Colors.textSecondary)
     }
 
-    private func cellView(_ cell: Cell, side: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: max(2, side * 0.24), style: .continuous)
+    private func cellView(_ cell: Cell, width: CGFloat, isSelected: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: min(5, width * 0.24), style: .continuous)
+        return shape
             .fill(fill(for: cell))
-            .frame(width: side, height: side)
+            .frame(width: width, height: rowHeight)
             .overlay {
-                if cell.value == nil && !cell.isFuture {
-                    RoundedRectangle(cornerRadius: max(2, side * 0.24), style: .continuous)
-                        .strokeBorder(Theme.Colors.border.opacity(0.7), lineWidth: 1)
+                if cell.value == nil {
+                    shape.strokeBorder(Theme.Colors.decorativeSubtle, lineWidth: 0.75)
                 }
-                if cell.isToday {
-                    RoundedRectangle(cornerRadius: max(2, side * 0.24), style: .continuous)
-                        .strokeBorder(Theme.Colors.textPrimary.opacity(0.75), lineWidth: 1.5)
+                if isSelected {
+                    shape.strokeBorder(Theme.Colors.panel, lineWidth: 3)
+                    shape.strokeBorder(Theme.Colors.ink, lineWidth: 1.5)
+                } else if cell.isToday {
+                    Circle().fill(Theme.Colors.ink).frame(width: 4, height: 4)
+                        .overlay(Circle().stroke(Theme.Colors.panel, lineWidth: 1))
                 }
             }
-            .accessibilityLabel(cell.date.formatted(date: .abbreviated, time: .omitted))
-            .accessibilityValue(cell.value.map { metric.formatWithUnit($0) } ?? "No data")
+            .opacity(cell.inRange ? 1 : 0)
     }
 
     private func fill(for cell: Cell) -> Color {
-        guard let value = cell.value else {
-            return cell.isFuture ? .clear : Theme.Colors.textPrimary.opacity(0.03)
-        }
-
+        guard let value = cell.value else { return Theme.Colors.panelInset }
         let level: Double
         if let p25 = analysis.percentile25, let median = analysis.median, let p75 = analysis.percentile75 {
             switch value {
@@ -181,57 +213,27 @@ struct MetricCalendarGrid: View {
         } else {
             level = 0.62
         }
-
         return metric.accentColor.opacity(level)
     }
 
-    private func buildWeeks() -> [Week] {
-        guard !analysis.samples.isEmpty else { return [] }
+    private func buildDays() -> [Cell] {
+        guard let first = analysis.samples.first, let last = analysis.samples.last, maxWeeks > 0 else { return [] }
+        let start = calendar.startOfDay(for: domain?.lowerBound ?? first.date)
+        let end = calendar.startOfDay(for: domain?.upperBound ?? last.date)
+        guard let firstWeek = calendar.dateInterval(of: .weekOfYear, for: start),
+              let lastWeek = calendar.dateInterval(of: .weekOfYear, for: end) else { return [] }
+        let weekSpan = calendar.dateComponents([.day], from: firstWeek.start, to: lastWeek.start).day ?? 0
+        let count = min(maxWeeks, 1 + max(0, weekSpan / 7))
+        guard let anchor = calendar.date(byAdding: .day, value: -7 * (count - 1), to: lastWeek.start) else { return [] }
 
         var lookup: [Date: Double] = [:]
-        for sample in analysis.samples {
+        for sample in analysis.samples.reversed() {
+            guard sample.date >= anchor else { break }
             lookup[calendar.startOfDay(for: sample.date)] = sample.value
         }
-
-        let today = calendar.startOfDay(for: Date())
-        let lastSampleDay = calendar.startOfDay(for: analysis.samples[analysis.samples.count - 1].date)
-        let anchor = max(today, lastSampleDay)
-
-        guard let lastWeek = calendar.dateInterval(of: .weekOfYear, for: anchor) else { return [] }
-        let firstSampleDay = calendar.startOfDay(for: analysis.samples[0].date)
-        guard let firstWeek = calendar.dateInterval(of: .weekOfYear, for: firstSampleDay) else { return [] }
-
-        let totalWeeks = (calendar.dateComponents([.weekOfYear], from: firstWeek.start, to: lastWeek.start).weekOfYear ?? 0) + 1
-        let weekCount = min(max(totalWeeks, 1), maxWeeks)
-
-        guard let windowStart = calendar.date(byAdding: .weekOfYear, value: -(weekCount - 1), to: lastWeek.start) else {
-            return []
+        return (0..<(count * 7)).map { offset in
+            let date = calendar.date(byAdding: .day, value: offset, to: anchor) ?? anchor
+            return Cell(date: date, value: lookup[date], isToday: calendar.isDateInToday(date), inRange: date >= start && date <= end)
         }
-
-        var weeks: [Week] = []
-        weeks.reserveCapacity(weekCount)
-
-        for weekIndex in 0..<weekCount {
-            guard let weekStart = calendar.date(byAdding: .weekOfYear, value: weekIndex, to: windowStart) else { continue }
-            var cells: [Cell] = []
-            cells.reserveCapacity(7)
-
-            for dayIndex in 0..<7 {
-                guard let day = calendar.date(byAdding: .day, value: dayIndex, to: weekStart) else { continue }
-                let dayStart = calendar.startOfDay(for: day)
-                cells.append(
-                    Cell(
-                        date: dayStart,
-                        value: lookup[dayStart],
-                        isToday: calendar.isDate(dayStart, inSameDayAs: today),
-                        isFuture: dayStart > today
-                    )
-                )
-            }
-
-            weeks.append(Week(start: weekStart, cells: cells))
-        }
-
-        return weeks
     }
 }

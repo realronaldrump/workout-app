@@ -98,8 +98,7 @@ private struct WhatsNewContent: View {
                     ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                         ChangelogEntryCard(
                             entry: entry,
-                            isNewest: index == 0,
-                            animationDelay: min(Double(index) * 0.04, 0.2)
+                            isNewest: index == 0
                         )
                     }
                 }
@@ -133,13 +132,22 @@ private struct WhatsNewContent: View {
 private struct ChangelogEntryCard: View {
     let entry: ChangelogEntry
     let isNewest: Bool
-    let animationDelay: Double
 
     private var tint: Color {
-        Theme.Colors.textPrimary
+        isNewest ? Theme.Colors.accent : Theme.Colors.textSecondary
     }
 
     var body: some View {
+        if isNewest {
+            release
+                .padding(Theme.Spacing.lg)
+                .softCard(elevation: 2)
+        } else {
+            release.ledgerRow(verticalPadding: Theme.Spacing.lg)
+        }
+    }
+
+    private var release: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
             releaseHeader
 
@@ -154,7 +162,6 @@ private struct ChangelogEntryCard: View {
                 }
             }
         }
-        .ledgerRow(verticalPadding: Theme.Spacing.lg)
     }
 
     private var releaseHeader: some View {
@@ -171,6 +178,7 @@ private struct ChangelogEntryCard: View {
             }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 
     private var versionBadge: some View {

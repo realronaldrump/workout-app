@@ -94,20 +94,14 @@ struct AutoGymTaggingReportView: View {
 
     private var summaryCard: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            HStack {
-                Text("Summary")
-                    .font(Theme.Typography.title3)
-                    .foregroundStyle(Theme.Colors.textPrimary)
-
-                Spacer()
-
-                Text("\(report.assigned) of \(report.attempted) tagged")
-                    .font(Theme.Typography.captionBold)
-                    .foregroundStyle(Theme.Colors.textSecondary)
+            DisplayStat(value: "\(report.assigned) / \(report.attempted)", label: "Workouts tagged")
+            if report.attempted > 0 {
+                ProgressView(value: Double(report.assigned), total: Double(report.attempted))
+                    .tint(Theme.Colors.accent)
+                    .accessibilityHidden(true)
             }
 
             VStack(spacing: Theme.Spacing.sm) {
-                summaryRow(label: "Tagged", value: report.assigned)
                 summaryRow(label: "No matching Apple Watch workout", value: report.skippedNoMatchingWorkout)
                 summaryRow(label: "No workout location (or route permission unavailable)", value: report.skippedNoRoute)
                 summaryRow(label: "No gym within range", value: report.skippedNoGymMatch)
@@ -125,9 +119,10 @@ struct AutoGymTaggingReportView: View {
                 .foregroundStyle(Theme.Colors.textSecondary)
             Spacer()
             Text("\(value)")
-                .font(Theme.Typography.captionBold)
-                .foregroundStyle(Theme.Colors.textPrimary)
+                .font(Theme.Typography.subheadlineStrong)
+                .foregroundStyle(value > 0 ? Theme.Colors.textPrimary : Theme.Colors.textMuted)
         }
+        .accessibilityElement(children: .combine)
     }
 
     private func resultsSection(title: String, items: [AutoGymTaggingItem]) -> some View {
@@ -167,8 +162,8 @@ struct AutoGymTaggingReportView: View {
 
             Spacer()
         }
-        .padding(Theme.Spacing.md)
-        .glassBackground(cornerRadius: Theme.CornerRadius.large, elevation: 1)
+        .ledgerRow(verticalPadding: Theme.Spacing.sm)
+        .accessibilityElement(children: .combine)
     }
 
     private func icon(for status: AutoGymTaggingItem.Status) -> String {

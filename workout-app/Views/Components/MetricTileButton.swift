@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A standardized tappable wrapper for metric tiles/cards.
 /// - Full-card hit target
-/// - Neubrutalist press-into-shadow animation
+/// - Shared press, Reduce Motion and disabled feedback
 /// - Haptic feedback on tap
 /// - Optional chevron affordance (no copy)
 struct MetricTileButton<Content: View>: View {
@@ -37,9 +37,9 @@ struct MetricTileButton<Content: View>: View {
         } label: {
             content()
                 .overlay(alignment: chevronAlignment) {
-                    if chevronPlacement != .none {
+                    if isEnabled, chevronPlacement != .none {
                         Image(systemName: "chevron.right")
-                            .font(Theme.Typography.captionBold)
+                            .font(Theme.Iconography.small)
                             .foregroundStyle(Theme.Colors.textTertiary)
                             .padding(Theme.Spacing.md)
                             .accessibilityHidden(true)
@@ -47,7 +47,7 @@ struct MetricTileButton<Content: View>: View {
                 }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(MetricTilePressStyle(isEnabled: isEnabled))
+        .buttonStyle(AppInteractionButtonStyle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .disabled(!isEnabled)
@@ -62,18 +62,5 @@ struct MetricTileButton<Content: View>: View {
         case .bottomTrailing:
             return .bottomTrailing
         }
-    }
-}
-
-/// Subtle press style: card scales slightly on press.
-private struct MetricTilePressStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let isEnabled: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        let isPressed = configuration.isPressed && isEnabled
-        configuration.label
-            .scaleEffect(isPressed && !reduceMotion ? 0.98 : 1.0)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.1), value: configuration.isPressed)
     }
 }

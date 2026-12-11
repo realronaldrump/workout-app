@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 struct StrongImportWizard: View {
     @Binding var isPresented: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject var dataManager: WorkoutDataManager
     @ObservedObject var iCloudManager: iCloudDocumentManager
     let source: String
@@ -41,7 +42,7 @@ struct StrongImportWizard: View {
                 AdaptiveBackground()
 
                 VStack(spacing: 0) {
-                    progressIndicator
+                    DataSetupProgress(step: step, titles: ["Overview", "Choose file", "Results"])
                         .padding(.top, Theme.Spacing.lg)
 
                     stepContent
@@ -123,45 +124,22 @@ struct StrongImportWizard: View {
         }
     }
 
-    private var progressIndicator: some View {
-        HStack(spacing: 8) {
-            ForEach(0..<3) { index in
-                Capsule()
-                    .fill(index <= step ? Theme.Colors.accent : Theme.Colors.surface)
-                    .frame(height: 4)
-                    .animation(reduceMotion ? nil : Theme.Animation.spring, value: step)
-            }
-        }
-        .padding(.horizontal, Theme.Spacing.xl)
-    }
-
     // MARK: - Steps
 
     private var welcomeStep: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(spacing: Theme.Spacing.xl) {
-                    Image(systemName: "square.and.arrow.down.on.square")
-                        .font(Theme.Iconography.wizardHero)
-                        .foregroundStyle(Theme.Colors.accent)
-                        .padding()
-                        .background(
-                            Circle()
-                                .fill(Theme.Colors.accent.opacity(0.1))
-                                .frame(width: 160, height: 160)
-                        )
-
-                    Text("Import data")
-                        .font(Theme.Typography.title)
-                        .foregroundStyle(Theme.Colors.textPrimary)
-
-                    Text("A Strong CSV export, or a backup from this app.")
-                        .font(Theme.Typography.body)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                        .multilineTextAlignment(.center)
+                VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                    ScreenHeader(title: "Import training history", subtitle: "Choose a file from the Files app in the next step.")
+                    VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                        DataSetupRow(icon: "tablecells", title: "Strong CSV", detail: "Import a workout export from Strong.")
+                        Divider()
+                        DataSetupRow(icon: "archivebox", title: "App backup", detail: "Restore saved data from a full backup made in this app.")
+                    }
+                    .padding(Theme.Spacing.lg)
+                    .softCard()
                 }
-                .frame(maxWidth: .infinity)
-                .padding(Theme.Spacing.xl)
+                .padding(Theme.Layout.screenGutter)
             }
 
             primaryActionButton(title: "Next") {
@@ -215,7 +193,7 @@ struct StrongImportWizard: View {
                                 )
                             }
                         )
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressableCardButtonStyle())
                         .contentShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.large, style: .continuous))
 
                         if let error = importError {
@@ -235,9 +213,7 @@ struct StrongImportWizard: View {
     private var successStep: some View {
         ScrollView {
             VStack(spacing: Theme.Spacing.xl) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(Theme.Iconography.wizardHero)
-                    .foregroundStyle(Theme.Colors.success)
+                IconTile(systemImage: "checkmark.seal.fill", tint: Theme.Colors.success, size: 76)
 
                 if let stats = importStats {
                     VStack(spacing: Theme.Spacing.md) {
@@ -245,10 +221,10 @@ struct StrongImportWizard: View {
                             .font(Theme.Typography.title)
 
                         LazyVGrid(
-                            columns: [
-                                GridItem(.flexible(), spacing: Theme.Spacing.md),
-                                GridItem(.flexible(), spacing: Theme.Spacing.md)
-                            ],
+                            columns: Array(
+                                repeating: GridItem(.flexible(), spacing: Theme.Spacing.md),
+                                count: dynamicTypeSize.isAccessibilitySize ? 1 : 2
+                            ),
                             spacing: Theme.Spacing.md
                         ) {
                             VStack {

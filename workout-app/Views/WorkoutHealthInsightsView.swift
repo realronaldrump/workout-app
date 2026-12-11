@@ -5,6 +5,7 @@ struct WorkoutHealthInsightsView: View {
     let workout: Workout
 
     @EnvironmentObject var healthManager: HealthKitManager
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var showHeartRateSamples = false
     @State private var showHRVSamples = false
@@ -20,7 +21,7 @@ struct WorkoutHealthInsightsView: View {
             AdaptiveBackground()
 
             ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: Theme.Spacing.xxl) {
+                LazyVStack(alignment: .leading, spacing: Theme.Spacing.section) {
                     header
 
                     if let data = healthManager.getHealthData(for: workout.id) {
@@ -34,8 +35,9 @@ struct WorkoutHealthInsightsView: View {
                         )
                     }
                 }
-                .padding(.vertical, Theme.Spacing.xxl)
-                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.top, Theme.Spacing.sm)
+                .padding(.bottom, Theme.Spacing.xxl)
+                .padding(.horizontal, Theme.Layout.screenGutter)
                 .contentColumn()
             }
         }
@@ -66,7 +68,7 @@ struct WorkoutHealthInsightsView: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             SectionHeading(
                 title: "Measurements",
-                help: "Loads the individual heart rate, HRV, blood oxygen, and respiratory readings for this workout from Apple Health."
+                help: "Shows the most recent 40 readings for each available measurement from Apple Health, newest first."
             )
 
             if data.heartRateSamples.isEmpty, data.hrvSamples.isEmpty, data.bloodOxygenSamples.isEmpty {
@@ -101,82 +103,71 @@ struct WorkoutHealthInsightsView: View {
                             .foregroundStyle(Theme.Colors.error)
                     }
                 }
-                .padding(Theme.Spacing.lg)
-                .softCard(elevation: 1)
             } else {
                 if !data.heartRateSamples.isEmpty {
-                    Toggle(isOn: $showHeartRateSamples) {
-                        Text("Heart rate")
-                            .font(Theme.Typography.subheadline)
-                            .foregroundStyle(Theme.Colors.textPrimary)
-                    }
-                    .toggleStyle(SwitchToggleStyle(tint: Theme.Colors.accent))
-
-                    if showHeartRateSamples {
-                        samplesList(
-                            title: "Heart rate readings",
-                            rows: rawSampleRows.heartRate
-                        )
-                    }
+                    samplesList("Heart rate", count: data.heartRateSamples.count,
+                                rows: rawSampleRows.heartRate, expanded: $showHeartRateSamples)
                 }
-
                 if !data.hrvSamples.isEmpty {
-                    Toggle(isOn: $showHRVSamples) {
-                        Text("HRV")
-                            .font(Theme.Typography.subheadline)
-                            .foregroundStyle(Theme.Colors.textPrimary)
-                    }
-                    .toggleStyle(SwitchToggleStyle(tint: Theme.Colors.accent))
-
-                    if showHRVSamples {
-                        samplesList(
-                            title: "HRV readings",
-                            rows: rawSampleRows.hrv
-                        )
-                    }
+                    samplesList("Heart rate variability", count: data.hrvSamples.count,
+                                rows: rawSampleRows.hrv, expanded: $showHRVSamples)
                 }
-
                 if !data.bloodOxygenSamples.isEmpty {
-                    Toggle(isOn: $showBloodOxygenSamples) {
-                        Text("Blood oxygen")
-                            .font(Theme.Typography.subheadline)
-                            .foregroundStyle(Theme.Colors.textPrimary)
-                    }
-                    .toggleStyle(SwitchToggleStyle(tint: Theme.Colors.accent))
-
-                    if showBloodOxygenSamples {
-                        samplesList(
-                            title: "Blood oxygen readings",
-                            rows: rawSampleRows.bloodOxygen
-                        )
-                    }
+                    samplesList("Blood oxygen", count: data.bloodOxygenSamples.count,
+                                rows: rawSampleRows.bloodOxygen, expanded: $showBloodOxygenSamples)
                 }
             }
         }
         .padding(Theme.Spacing.lg)
-        .softCard(elevation: 2)
+        .softCard()
     }
 
-    private func samplesList(title: String, rows: [(Date, String)]) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(title)
-                .font(Theme.Typography.headline)
-                .foregroundStyle(Theme.Colors.textPrimary)
-
-            ForEach(Array(rows.prefix(40).enumerated()), id: \.offset) { _, row in
-                HStack {
-                    Text(row.0.formatted(date: .abbreviated, time: .shortened))
+    private func samplesList(
+        _ title: String,
+        count: Int,
+        rows: [(Date, String)],
+        expanded: Binding<Bool>
+    ) -> some View {
+        DisclosureGroup(isExpanded: expanded) {
+            if rows.isEmpty {
+                ProgressView("Loading readings…")
+            } else {
+                if count > rows.count {
+                    Text("Latest \(rows.count) of \(count.formatted()) readings")
                         .font(Theme.Typography.caption)
                         .foregroundStyle(Theme.Colors.textSecondary)
-                    Spacer()
-                    Text(row.1)
-                        .font(Theme.Typography.captionBold)
-                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(Theme.Spacing.md)
-                .softCard(elevation: 1)
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    let layout = dynamicTypeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                        : AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
+                    layout {
+                        Text(row.0.formatted(.dateTime.month(.abbreviated).day().hour().minute().second()))
+                            .font(Theme.Typography.caption)
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                        if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                        Text(row.1)
+                            .font(Theme.Typography.calloutStrong)
+                            .foregroundStyle(Theme.Colors.textPrimary)
+                    }
+                    .monospacedDigit()
+                    .ledgerRow(verticalPadding: Theme.Spacing.sm)
+                    .accessibilityElement(children: .combine)
+                }
             }
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(Theme.Typography.headline)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                Text(SharedFormatters.count(count, "reading"))
+                    .font(Theme.Typography.captionStrong)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
+            .frame(minHeight: Theme.Layout.minimumTapTarget)
         }
+        .tint(Theme.Colors.accent)
     }
 
     private func loadRawSamples() {

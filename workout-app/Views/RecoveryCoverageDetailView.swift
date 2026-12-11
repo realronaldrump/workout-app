@@ -16,7 +16,7 @@ struct RecoveryCoverageDetailView: View {
             AdaptiveBackground()
 
             ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: Theme.Spacing.xxl) {
+                LazyVStack(alignment: .leading, spacing: Theme.Spacing.section) {
                     headerSection
 
                     if engine.recoverySignals.isEmpty && !engine.hasHistoricalFrequencyData {
@@ -70,11 +70,13 @@ struct RecoveryCoverageDetailView: View {
                         RecoverySignalRow(signal: signal)
                             .ledgerRow(showsRule: index > 0)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableCardButtonStyle())
                     .accessibilityHint("Opens \(signal.metric.title) analysis")
                     .accessibilityIdentifier("recovery-signal-\(signal.metric.rawValue)")
                 }
             }
+            .padding(.horizontal, Theme.Spacing.md)
+            .softCard()
         }
     }
 
@@ -96,7 +98,9 @@ struct RecoveryCoverageDetailView: View {
 
             Group {
                 if frequencyInsights.isEmpty {
-                    EmptyFrequencyWindowState(selectedWindow: selectedFrequencyWindow)
+                    EmptyFrequencyWindowState(selectedWindow: selectedFrequencyWindow) {
+                        selectedFrequencyWindow = .allTime
+                    }
                 } else {
                     FrequencyCoverageLeaderboard(insights: frequencyInsights)
                 }
@@ -119,36 +123,50 @@ struct RecoveryCoverageDetailView: View {
 private struct RecoverySignalRow: View {
     let signal: RecoverySignal
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
-        HStack(alignment: .center, spacing: Theme.Spacing.md) {
-            TintMark(tint: signal.metric.chartColor, height: 36)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(signal.metric.title)
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
+            : AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
+        return HStack(spacing: Theme.Spacing.sm) {
+            layout {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label {
+                        Text(signal.metric.title)
+                    } icon: {
+                        Image(systemName: signal.icon)
+                            .foregroundStyle(signal.metric.chartColor)
+                    }
                     .font(Theme.Typography.headline)
                     .foregroundStyle(Theme.Colors.textPrimary)
-                Text("Baseline \(BodyFormat.number(signal.baselineValue)) \(signal.unit)")
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-            }
-            Spacer(minLength: Theme.Spacing.sm)
-            VStack(alignment: .trailing, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(BodyFormat.number(signal.currentValue))
-                        .font(Theme.Typography.numberSmall)
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                        .monospacedDigit()
-                    Text(signal.unit)
+                    Text("Baseline \(BodyFormat.number(signal.baselineValue)) \(signal.unit)")
                         .font(Theme.Typography.caption)
                         .foregroundStyle(Theme.Colors.textSecondary)
                 }
-                Text(changeText)
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    .monospacedDigit()
+                .multilineTextAlignment(.leading)
+                if !stacked { Spacer(minLength: 0) }
+                VStack(alignment: stacked ? .leading : .trailing, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: 3) {
+                        Text(BodyFormat.number(signal.currentValue))
+                            .font(Theme.Typography.number)
+                            .foregroundStyle(Theme.Colors.textPrimary)
+                            .monospacedDigit()
+                        Text(signal.unit)
+                            .font(Theme.Typography.caption)
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                    }
+                    Text(changeText)
+                        .font(Theme.Typography.captionStrong)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .monospacedDigit()
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.right")
-                .font(Theme.Typography.captionBold)
-                .foregroundStyle(Theme.Colors.textTertiary)
+                .font(Theme.Iconography.small)
+                .foregroundStyle(Theme.Colors.textSecondary)
                 .accessibilityHidden(true)
         }
         .accessibilityElement(children: .combine)

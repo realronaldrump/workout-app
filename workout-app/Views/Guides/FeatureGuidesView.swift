@@ -4,7 +4,7 @@ struct FeatureGuidesView: View {
     @ObservedObject var iCloudManager: iCloudDocumentManager
     @EnvironmentObject private var dataManager: WorkoutDataManager
     @StateObject private var guideManager = FeatureGuideManager.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding = false
     @State private var showingOnboarding = false
 
@@ -52,35 +52,57 @@ struct FeatureGuidesView: View {
 
     // MARK: - Progress
 
-    /// One plate per guide, loaded as each is finished.
     private var progressSection: some View {
-        let completed = guideManager.completionCount
-        let total = guideManager.totalCount
+        let guides = groupedGuides.flatMap { $0.1 }
+        let remaining = guides.filter { !guideManager.isCompleted($0) }
+        let completed = guides.count - remaining.count
+        let progress = Double(completed) / Double(max(1, guides.count))
 
-        return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            HStack(alignment: .center, spacing: Theme.Spacing.md) {
-                HStack(spacing: 3) {
-                    ForEach(0..<max(total, 0), id: \.self) { index in
-                        let shape = RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        Group {
-                            if index < completed {
-                                shape.fill(Theme.Colors.ink)
-                            } else {
-                                shape.strokeBorder(Theme.Colors.decorativeSubtle, style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
-                            }
+        return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            HStack(spacing: Theme.Spacing.md) {
+                if !dynamicTypeSize.isAccessibilitySize {
+                    ProgressRing(progress: progress, lineWidth: 5)
+                        .frame(width: 52, height: 52)
+                        .overlay {
+                            Image(systemName: remaining.isEmpty ? "checkmark" : "book")
+                                .font(Theme.Iconography.title3Strong)
+                                .foregroundStyle(Theme.Colors.accent)
+                                .accessibilityHidden(true)
                         }
-                        .frame(width: 8, height: 26)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(remaining.isEmpty ? "All guides complete" : "\(completed) of \(guides.count) complete")
+                        .font(Theme.Typography.cardHeader)
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    if remaining.isEmpty {
+                        Text("Open any guide to review it.")
+                            .font(Theme.Typography.subheadline)
+                            .foregroundStyle(Theme.Colors.textSecondary)
                     }
                 }
-                .animation(reduceMotion ? nil : Theme.Animation.quick, value: completed)
-                .accessibilityHidden(true)
+            }
 
-                Text(completed == total && total > 0 ? "All \(total) done" : "\(completed) of \(total) done")
-                    .font(Theme.Typography.subheadlineStrong)
-                    .foregroundStyle(Theme.Colors.textPrimary)
+            if let next = remaining.first {
+                NavigationLink(destination: GuideDetailView(guide: next)) {
+                    HStack(spacing: Theme.Spacing.md) {
+                        Text(completed == 0 ? "Start with \(next.title)" : "Up next · \(next.title)")
+                            .font(Theme.Typography.headline)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                        Image(systemName: "arrow.right")
+                            .accessibilityHidden(true)
+                    }
+                    .foregroundStyle(Theme.Colors.accent)
+                    .frame(minHeight: Theme.Layout.minimumTapTarget)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(AppInteractionButtonStyle())
             }
         }
-        .accessibilityElement(children: .combine)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Theme.Spacing.lg)
+        .softCard(elevation: 2)
     }
 
     // MARK: - Category Section
@@ -106,6 +128,9 @@ struct FeatureGuidesView: View {
         let isCompleted = guideManager.isCompleted(guide)
 
         return HStack(alignment: .center, spacing: Theme.Spacing.md) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                IconTile(systemImage: guide.icon, tint: guide.iconColor)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(guide.title)
                     .font(Theme.Typography.title4)
@@ -119,7 +144,10 @@ struct FeatureGuidesView: View {
             Spacer(minLength: Theme.Spacing.sm)
 
             if isCompleted {
-                TagLabel(text: "Done", tint: Theme.Colors.success)
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(Theme.Colors.success)
+                    .font(Theme.Iconography.title3)
+                    .accessibilityLabel("Done")
             }
 
             Image(systemName: "chevron.right")

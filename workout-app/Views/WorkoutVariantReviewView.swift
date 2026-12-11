@@ -6,7 +6,7 @@ struct WorkoutVariantReviewView: View {
     @EnvironmentObject private var variantEngine: WorkoutVariantEngine
     @State private var selectedWorkout: Workout?
 
-    private let maxContentWidth: CGFloat = 820
+    @State private var allPatternsVisible = false
 
     private var focusedReview: WorkoutVariantWorkoutReview? {
         guard let focusWorkoutId else { return nil }
@@ -14,7 +14,8 @@ struct WorkoutVariantReviewView: View {
     }
 
     private var standoutPatterns: [WorkoutVariantPattern] {
-        Array(variantEngine.library.standoutPatterns.prefix(8))
+        let patterns = variantEngine.library.standoutPatterns
+        return allPatternsVisible ? patterns : Array(patterns.prefix(3))
     }
 
     private var recentReviews: [WorkoutVariantWorkoutReview] {
@@ -26,7 +27,7 @@ struct WorkoutVariantReviewView: View {
             AdaptiveBackground()
 
             ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: Theme.Spacing.xxl) {
+                LazyVStack(alignment: .leading, spacing: Theme.Spacing.section) {
                     header
 
                     if variantEngine.isAnalyzing && variantEngine.library.recentReviews.isEmpty && variantEngine.library.standoutPatterns.isEmpty {
@@ -47,10 +48,10 @@ struct WorkoutVariantReviewView: View {
                         }
                     }
                 }
-                .padding(.vertical, Theme.Spacing.xxl)
-                .padding(.horizontal, Theme.Spacing.lg)
-                .frame(maxWidth: maxContentWidth, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.top, Theme.Spacing.sm)
+                .padding(.bottom, Theme.Spacing.xxl)
+                .padding(.horizontal, Theme.Layout.screenGutter)
+                .contentColumn()
             }
         }
         .collapsingTitle("Workout variants")
@@ -70,11 +71,8 @@ struct WorkoutVariantReviewView: View {
 
     private func focusedWorkoutSection(_ review: WorkoutVariantWorkoutReview) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text("This workout")
-                .font(Theme.Typography.sectionHeader)
-                .foregroundStyle(Theme.Colors.textPrimary)
-
-            WorkoutVariantSummaryCard(review: review, maxDifferences: 2)
+            SectionHeading(title: "This workout")
+            WorkoutVariantSummaryCard(review: review, maxDifferences: 0)
 
             VStack(spacing: Theme.Spacing.md) {
                 ForEach(review.differences) { difference in
@@ -86,9 +84,18 @@ struct WorkoutVariantReviewView: View {
 
     private var standoutPatternsSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text("Standout patterns")
-                .font(Theme.Typography.sectionHeader)
-                .foregroundStyle(Theme.Colors.textPrimary)
+            SectionHeading(title: "Standout patterns") {
+                let count = variantEngine.library.standoutPatterns.count
+                if count > 3 {
+                    Button {
+                        allPatternsVisible.toggle()
+                        Haptics.selection()
+                    } label: {
+                        TextLinkLabel(title: allPatternsVisible ? "Show fewer" : "All \(count)", showsChevron: false)
+                    }
+                    .buttonStyle(AppInteractionButtonStyle())
+                }
+            }
 
             ForEach(standoutPatterns) { pattern in
                 MetricTileButton(
@@ -104,9 +111,7 @@ struct WorkoutVariantReviewView: View {
 
     private var recentReviewsSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text("Recent variant reviews")
-                .font(Theme.Typography.sectionHeader)
-                .foregroundStyle(Theme.Colors.textPrimary)
+            SectionHeading(title: "Recent sessions")
 
             ForEach(recentReviews) { review in
                 MetricTileButton(
@@ -121,13 +126,9 @@ struct WorkoutVariantReviewView: View {
     }
 
     private var emptyState: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text("Not enough similar workouts")
-                .font(Theme.Typography.title3)
-                .foregroundStyle(Theme.Colors.textPrimary)
-
-        }
-        .padding(Theme.Spacing.xl)
-        .softCard(elevation: 1)
+        EmptyStateCard(
+            title: "Not enough similar workouts",
+            message: "Once you repeat a routine, this view can compare changes in exercise order, timing and location."
+        )
     }
 }

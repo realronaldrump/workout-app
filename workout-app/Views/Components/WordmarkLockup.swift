@@ -1,93 +1,47 @@
 import SwiftUI
 
+/// The cobalt stripe is the same lockup as the app icon. The plate is decorative
+/// here and carries a measured weekly value on Today and the workout receipt.
 struct WordmarkLockup: View {
-    var showTagline: Bool = true
-    var tagline: String = "Best Workout App in The World"
-    var isOnSplash: Bool = false
-    var alignment: HorizontalAlignment = .center
-
-    private var primaryText: Color { Theme.Colors.textPrimary }
-    private var secondaryText: Color { Theme.Colors.textSecondary }
-    private var textAlignment: TextAlignment {
-        switch alignment {
-        case .leading:
-            return .leading
-        case .trailing:
-            return .trailing
-        default:
-            return .center
-        }
-    }
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: alignment, spacing: 10) {
-            Text("Davis's")
-                .font(Theme.Typography.title4)
-                .foregroundStyle(secondaryText)
-
-            // Mirrors the app icon: BIG / BEAUTIFUL on a band / WORKOUT APP.
-            VStack(alignment: alignment, spacing: 4) {
-                ViewThatFits(in: .horizontal) {
-                    Text("BIG")
-                        .font(Theme.Typography.wordmarkHuge)
-
-                    Text("BIG")
-                        .font(Theme.Typography.wordmarkHugeCompact)
-                }
-                .foregroundStyle(primaryText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-
-                ViewThatFits(in: .horizontal) {
-                    bandWord(font: Theme.Typography.wordmarkHuge)
-                    bandWord(font: Theme.Typography.wordmarkHugeCompact)
-                }
-
-                ViewThatFits(in: .horizontal) {
-                    Text("WORKOUT APP")
-                        .font(Theme.Typography.wordmarkBig)
-
-                    Text("WORKOUT APP")
-                        .font(Theme.Typography.wordmarkBigCompact)
-                }
-                .foregroundStyle(primaryText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Davis’s")
+                    .font(Theme.Typography.headline)
+                    .foregroundStyle(.white.opacity(0.78))
+                Text("BIG")
+                    .font(Theme.Typography.wordmarkHugeCompact)
+                Text("BEAUTIFUL")
+                    .font(Theme.Typography.wordmarkBig)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(Color(red: 0.08, green: 0.29, blue: 0.84))
+                Text("WORKOUT APP")
+                    .font(Theme.Typography.wordmarkBigCompact)
             }
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            if showTagline {
-                Text(tagline)
-                    .font(Theme.Typography.subheadline)
-                    .foregroundStyle(secondaryText)
-                    .multilineTextAlignment(textAlignment)
-                    .padding(.top, 4)
+            if !typeSize.isAccessibilitySize {
+                PlateSculpture(progress: 1)
+                    .frame(minWidth: 100, maxWidth: 220, minHeight: 150, idealHeight: 176, maxHeight: 220)
             }
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Davis's Big Beautiful Workout App. \(tagline)")
-    }
-
-    /// The icon's blue band, set in the 20 kg plate blue: the one place the brand
-    /// color appears outside of data.
-    private func bandWord(font: Font) -> some View {
-        Text("BEAUTIFUL")
-            .font(font)
-            .foregroundStyle(Theme.Colors.onAccent)
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 2)
-            .background(
-                Rectangle()
-                    .fill(Theme.Colors.plateBlue)
-            )
+        .padding(.leading, Theme.Spacing.lg)
+        .padding(.trailing, Theme.Spacing.sm)
+        .padding(.vertical, Theme.Spacing.lg)
+        .background(WeeklyGoalBackdrop())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Davis’s Big Beautiful Workout App")
     }
 }
 
 #Preview {
-    ZStack {
-        SplashBackground()
-        WordmarkLockup(isOnSplash: true)
-            .padding(Theme.Spacing.xl)
-    }
+    WordmarkLockup()
+        .padding(Theme.Spacing.lg)
 }

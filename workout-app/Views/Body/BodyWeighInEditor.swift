@@ -54,18 +54,48 @@ struct BodyWeighInEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    HStack {
-                        TextField("Weight", text: $text)
-                            .keyboardType(.decimalPad)
-                            .font(Theme.Typography.title3)
-                            .focused($weightFocused)
-                            .accessibilityLabel("Weight in pounds")
-                            .accessibilityIdentifier("body-weigh-in-value")
-                        Text("lb")
-                            .foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
+                            TextField("Weight", text: $text)
+                                .keyboardType(.decimalPad)
+                                .font(Theme.Typography.metricLarge)
+                                .multilineTextAlignment(.trailing)
+                                .minimumScaleFactor(0.55)
+                                .focused($weightFocused)
+                                .accessibilityLabel("Weight in pounds")
+                                .accessibilityIdentifier("body-weigh-in-value")
+                            Text("lb")
+                                .font(Theme.Typography.title3)
+                                .foregroundStyle(Theme.Colors.textSecondary)
+                                .accessibilityHidden(true)
+                        }
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .padding(.trailing, Theme.Spacing.sm)
+                        .padding(.vertical, Theme.Spacing.xs)
+                        if let pounds {
+                            Stepper(
+                                "Adjust by 0.1 lb",
+                                onIncrement: { adjust(pounds, by: 0.1) },
+                                onDecrement: { adjust(pounds, by: -0.1) }
+                            )
+                            .font(Theme.Typography.subheadlineStrong)
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .accessibilityValue(BodyFormat.weight(pounds))
+                        } else if text.isEmpty, let latest = store.weight.readings.last, request.reading == nil {
+                            Button {
+                                text = Self.initialWeight(latest)
+                                Haptics.selection()
+                            } label: {
+                                Label("Use last weight · \(BodyFormat.weight(latest.value))", systemImage: "arrow.uturn.backward")
+                                    .font(Theme.Typography.subheadlineStrong)
+                                    .frame(minHeight: Theme.Layout.minimumTapTarget)
+                            }
+                            .buttonStyle(.borderless)
+                        }
                     }
+
                     DatePicker("Date and time", selection: $timestamp, in: ...Date())
+                        .font(Theme.Typography.callout)
                         .accessibilityIdentifier("body-weigh-in-date")
                 } footer: {
                     if isHealthCorrection {
@@ -73,9 +103,13 @@ struct BodyWeighInEditor: View {
                     }
                 }
 
+                .listRowBackground(Theme.Colors.panel)
+
                 if !text.isEmpty, pounds == nil {
                     Text("Enter a weight between 20 and 1,000 lb.")
-                        .foregroundStyle(.secondary)
+                        .font(Theme.Typography.callout)
+                        .foregroundStyle(Theme.Colors.error)
+                        .listRowBackground(Theme.Colors.panel)
                 }
 
                 if let reading = request.reading {
@@ -93,8 +127,12 @@ struct BodyWeighInEditor: View {
                                 if isHealthCorrection { Text("The original will stay in Apple Health.") }
                             }
                     }
+                    .listRowBackground(Theme.Colors.panel)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(AdaptiveBackground())
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(request.reading == nil ? "Log weight" : "Edit weigh-in")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -123,6 +161,13 @@ struct BodyWeighInEditor: View {
 
     private static func initialWeight(_ reading: BodyRawSample?) -> String {
         reading?.value.formatted(.number.grouping(.never).precision(.fractionLength(0...3))) ?? ""
+    }
+
+    private func adjust(_ value: Double, by increment: Double) {
+        let next = value + increment
+        guard BodyTrendEngine.isPlausible(next, kind: .weight) else { return }
+        text = next.formatted(.number.grouping(.never).precision(.fractionLength(1...3)))
+        Haptics.selection()
     }
 
     private func save() {

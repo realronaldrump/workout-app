@@ -2,6 +2,7 @@ import SwiftUI
 
 struct EmptyFrequencyWindowState: View {
     let selectedWindow: FrequencyInsightWindow
+    let showAllTime: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
@@ -9,9 +10,13 @@ struct EmptyFrequencyWindowState: View {
                 .font(Theme.Typography.bodyBold)
                 .foregroundColor(Theme.Colors.textPrimary)
 
-            Text("Try a longer range or add muscle tags.")
-                .font(Theme.Typography.microcopy)
-                .foregroundColor(Theme.Colors.textSecondary)
+            if selectedWindow == .allTime {
+                Text("Assign muscle roles to your exercises to see coverage.")
+                    .font(Theme.Typography.subheadline)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            } else {
+                AppPillButton(title: "Show all time", systemImage: "calendar", action: showAllTime)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Theme.Spacing.md)

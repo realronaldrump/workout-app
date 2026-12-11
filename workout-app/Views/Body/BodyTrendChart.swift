@@ -90,6 +90,7 @@ struct BodyTrendChart: View {
                     .accessibilityHidden(true)
                 }
             }
+            .onDisappear { clearTask?.cancel() }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(series.kind == .weight ? "Weight trend chart" : "Body fat trend chart")
             .accessibilityValue(accessibilitySummary)
@@ -277,11 +278,15 @@ struct BodyTrendChart: View {
     private var selectionMarks: some ChartContent {
         if let selection {
             RuleMark(x: .value("Selected", selection.day))
-                .foregroundStyle(Theme.Colors.ink.opacity(0.35))
-                .lineStyle(StrokeStyle(lineWidth: 1))
+                .foregroundStyle(tint.opacity(0.75))
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
             PointMark(x: .value("Selected", selection.day), y: .value("Trend", selection.trend))
-                .symbolSize(60)
-                .foregroundStyle(tint)
+                .symbol {
+                    Circle()
+                        .fill(tint)
+                        .overlay(Circle().strokeBorder(Theme.Colors.panel, lineWidth: 2))
+                        .frame(width: 14, height: 14)
+                }
             if let reading = selection.reading {
                 PointMark(x: .value("Selected", selection.day), y: .value("Scale", reading))
                     .symbol {
@@ -368,7 +373,8 @@ struct BodyTrendChart: View {
             parts.append("Thin lines mark gaps longer than two weeks between readings")
         }
         if let selection {
-            parts.insert("Selected \(BodyFormat.weekdayDate(selection.day)), trend \(BodyFormat.number(selection.trend))", at: 0)
+            let scale = selection.reading.map { "recorded \(BodyFormat.value($0, kind: series.kind)), " } ?? ""
+            parts.insert("Selected \(BodyFormat.weekdayDate(selection.day)), \(scale)trend \(BodyFormat.value(selection.trend, kind: series.kind))", at: 0)
         }
         return parts.joined(separator: ". ")
     }

@@ -34,6 +34,7 @@ private nonisolated struct CoordinateCluster: Sendable {
 struct GymProfilesView: View {
     @EnvironmentObject var dataManager: WorkoutDataManager
     @EnvironmentObject var gymProfilesManager: GymProfilesManager
+    @EnvironmentObject private var annotationsManager: WorkoutAnnotationsManager
     @EnvironmentObject var healthManager: HealthKitManager
 
     @State private var showingAddSheet = false
@@ -46,7 +47,25 @@ struct GymProfilesView: View {
     @State private var candidateGymError: String?
     @State private var discoveryTask: Task<Void, Never>?
 
+    private struct VisitSummary {
+        var count = 0
+        var latest: Date = .distantPast
+    }
+
+    private var gymVisits: [UUID: VisitSummary] {
+        dataManager.workouts.reduce(into: [:]) { visits, workout in
+            guard let id = annotationsManager.annotation(for: workout.id)?.gymProfileId else { return }
+            var entry = visits[id] ?? VisitSummary()
+            entry.count += 1
+            entry.latest = max(entry.latest, workout.date)
+            visits[id] = entry
+        }
+    }
+
     var body: some View {
+        let visits = gymVisits
+        let assigned = gymProfilesManager.gyms.reduce(0) { $0 + (visits[$1.id]?.count ?? 0) }
+        let unassigned = max(0, dataManager.workouts.count - assigned)
         ZStack {
             AdaptiveBackground()
 
@@ -59,14 +78,18 @@ struct GymProfilesView: View {
                         help: "Assign workouts to a gym to filter your history and compare workouts on the same equipment."
                     )
                     NavigationLink(destination: GymBulkAssignView()) {
-                        ExploreRow(title: "Assign past workouts", subtitle: "Tag several sessions at once")
+                        ExploreRow(
+                            title: "Assign past workouts",
+                            subtitle: unassigned > 0 ? "\(SharedFormatters.count(unassigned, "workout")) without a gym" : "Tag several sessions at once",
+                            showsRule: false
+                        )
                     }
                     .buttonStyle(PressableCardButtonStyle())
 
                     if gymProfilesManager.gyms.isEmpty {
                         EmptyStateCard(
                             icon: "mappin.and.ellipse",
-                            tint: Theme.Colors.accentSecondary,
+                            tint: Theme.Colors.accent,
                             title: "No gyms yet",
                             message: "Keep a record of where you train."
                         )
@@ -74,7 +97,7 @@ struct GymProfilesView: View {
                     } else {
                         VStack(spacing: Theme.Spacing.md) {
                             ForEach(gymProfilesManager.sortedGyms) { gym in
-                                gymRow(for: gym)
+                                gymRow(for: gym, visits: visits[gym.id])
                             }
                         }
                     }
@@ -161,6 +184,12 @@ struct GymProfilesView: View {
                 }
             }
 
+            if !hasRunGymDiscovery {
+                Text("Scan Apple Health workout locations for gyms you may want to add.")
+                    .font(Theme.Typography.subheadline)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
+
             if let candidateGymError, !candidateGymError.isEmpty {
                 Text(candidateGymError)
                     .font(Theme.Typography.caption)
@@ -184,19 +213,9 @@ struct GymProfilesView: View {
                         .foregroundStyle(Theme.Colors.textTertiary)
                 }
 
-                Button {
+                AppPrimaryButton(title: "Add all detected gyms", systemImage: "plus") {
                     addAllDetectedGyms()
-                } label: {
-                    Text("Add all detected gyms")
-                        .font(Theme.Typography.captionBold)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, Theme.Spacing.sm)
-                        .background(Theme.Colors.brandBand)
-                        .foregroundStyle(Theme.Colors.onAccent)
-                        .cornerRadius(Theme.CornerRadius.large)
                 }
-                .buttonStyle(.plain)
-                .frame(minHeight: Theme.Layout.minimumTapTarget)
             }
         }
         .padding(Theme.Spacing.lg)
@@ -454,12 +473,22 @@ struct GymProfilesView: View {
         candidateGyms.removeAll()
     }
 
-    private func gymRow(for gym: GymProfile) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
+    private func gymRow(for gym: GymProfile, visits: VisitSummary?) -> some View {
+        HStack(alignment: .top, spacing: Theme.Spacing.sm) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 Text(gym.name)
-                    .font(Theme.Typography.headline)
-                    .foregroundColor(Theme.Colors.textPrimary)
+                    .font(Theme.Typography.cardHeader)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+
+                if let visits {
+                    Text("\(SharedFormatters.count(visits.count, "workout")) · Last trained \(visits.latest.formatted(date: .abbreviated, time: .omitted))")
+                        .font(Theme.Typography.subheadlineStrong)
+                        .foregroundStyle(Theme.Colors.accent)
+                } else {
+                    Text("No workouts assigned")
+                        .font(Theme.Typography.subheadline)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
 
                 if let address = gym.address, !address.isEmpty {
                     HStack(spacing: 6) {
@@ -544,69 +573,60 @@ private struct GymProfileEditorView: View {
             ZStack {
                 AdaptiveBackground()
 
-                VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                    TextField("Gym name", text: $name)
-                        .textInputAutocapitalization(.words)
-                        .padding(Theme.Spacing.md)
-                        .background(Theme.Colors.surface.opacity(0.6))
-                        .cornerRadius(Theme.CornerRadius.medium)
-
-                    TextField("Address (optional)", text: $address)
-                        .padding(Theme.Spacing.md)
-                        .background(Theme.Colors.surface.opacity(0.6))
-                        .cornerRadius(Theme.CornerRadius.medium)
-
-                    VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                        Button {
-                            showingMapPicker = true
-                        } label: {
-                            HStack(spacing: Theme.Spacing.sm) {
-                                Image(systemName: "magnifyingglass")
-                                Text("Search gym on map")
-                                Spacer()
-                                Image(systemName: "map")
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                            Text("Gym name")
+                                .font(Theme.Typography.headline)
+                                .foregroundStyle(Theme.Colors.textPrimary)
+                            TextField("Gym name", text: $name)
+                                .textInputAutocapitalization(.words)
+                                .padding(Theme.Spacing.md)
+                                .softCard(cornerRadius: Theme.CornerRadius.medium)
+                        }
+                        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                            Text("Location")
+                                .font(Theme.Typography.headline)
+                                .foregroundStyle(Theme.Colors.textPrimary)
+                            TextField("Address (optional)", text: $address)
+                                .textContentType(.fullStreetAddress)
+                                .padding(Theme.Spacing.md)
+                                .softCard(cornerRadius: Theme.CornerRadius.medium)
+                            Button {
+                                showingMapPicker = true
+                            } label: {
+                                Label("Search gym on map", systemImage: "map")
+                                    .font(Theme.Typography.headline)
+                                    .frame(maxWidth: .infinity, minHeight: Theme.Layout.minimumTapTarget)
                             }
-                            .font(Theme.Typography.captionBold)
-                            .foregroundStyle(Theme.Colors.accent)
-                            .padding(Theme.Spacing.md)
-                            .frame(maxWidth: .infinity)
-                            .glassBackground(cornerRadius: Theme.CornerRadius.large, elevation: 1)
-                        }
-                        .buttonStyle(.plain)
+                            .buttonStyle(BrandSecondaryButtonStyle())
 
-                        if let coordinate {
-                            Text(
-                                "Selected location: \(coordinate.latitude, specifier: "%.5f"), \(coordinate.longitude, specifier: "%.5f")"
-                            )
-                            .font(Theme.Typography.caption)
-                            .foregroundStyle(Theme.Colors.textTertiary)
-                        } else {
-                            Text("No location selected")
-                                .font(Theme.Typography.caption)
-                                .foregroundStyle(Theme.Colors.textTertiary)
+                            if let coordinate {
+                                Label {
+                                    Text("\(coordinate.latitude, specifier: "%.5f"), \(coordinate.longitude, specifier: "%.5f")")
+                                } icon: {
+                                    Image(systemName: "mappin.circle.fill")
+                                }
+                                .font(Theme.Typography.subheadline)
+                                .foregroundStyle(Theme.Colors.success)
+                            } else {
+                                Text("Pick a map location to match workouts automatically.")
+                                    .font(Theme.Typography.subheadline)
+                                    .foregroundStyle(Theme.Colors.textSecondary)
+                            }
+                        }
+
+                        AppPrimaryButton(title: "Save", isEnabled: !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+                            let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !trimmedName.isEmpty else { return }
+                            onSave(trimmedName, sanitized(address), coordinate?.latitude, coordinate?.longitude)
+                            dismiss()
                         }
                     }
-
-                    Button {
-                        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !trimmedName.isEmpty else { return }
-                        onSave(trimmedName, sanitized(address), coordinate?.latitude, coordinate?.longitude)
-                        dismiss()
-                    } label: {
-                        Text("Save")
-                            .font(Theme.Typography.headline)
-                            .frame(maxWidth: .infinity)
-                            .padding()
-                            .background(Theme.Colors.brandBand)
-                            .foregroundColor(Theme.Colors.onAccent)
-                            .cornerRadius(Theme.CornerRadius.large)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                    Spacer()
+                    .padding(Theme.Layout.screenGutter)
+                    .contentColumn(maxWidth: 640)
                 }
-                .padding(Theme.Spacing.xl)
+                .scrollDismissesKeyboard(.interactively)
             }
             .navigationTitle(mode.title)
             .navigationBarTitleDisplayMode(.inline)

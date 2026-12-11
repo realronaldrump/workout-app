@@ -21,6 +21,10 @@ struct GymSelectionSheet: View {
     let onSelect: (GymSelection) -> Void
     let onAddNew: (() -> Void)?
 
+    private var otherGyms: [GymProfile] {
+        showLastUsed ? gyms.filter { $0.id != lastUsedGymId } : gyms
+    }
+
     var body: some View {
         NavigationStack {
             ZStack {
@@ -52,20 +56,20 @@ struct GymSelectionSheet: View {
                            let lastUsedGymId,
                            let lastUsedGym = gyms.first(where: { $0.id == lastUsedGymId }) {
                             optionRow(
-                                title: "Last used",
-                                subtitle: lastUsedGym.name,
+                                title: lastUsedGym.name,
+                                subtitle: ["Last used", lastUsedGym.address].compactMap { $0 }.joined(separator: " · "),
                                 icon: "clock.fill",
                                 tint: Theme.Colors.accent,
                                 selection: .gym(lastUsedGym.id)
                             )
                         }
 
-                        if !gyms.isEmpty {
+                        if !otherGyms.isEmpty {
                             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                                 SectionHeading(title: "Gyms")
                                     .padding(.top, Theme.Spacing.lg)
 
-                                ForEach(gyms) { gym in
+                                ForEach(otherGyms) { gym in
                                     optionRow(
                                         title: gym.name,
                                         subtitle: gym.address,
@@ -75,7 +79,7 @@ struct GymSelectionSheet: View {
                                     )
                                 }
                             }
-                        } else if !showAddNew {
+                        } else if gyms.isEmpty && !showAddNew {
                             EmptyStateCard(
                                 icon: "mappin.and.ellipse",
                                 tint: Theme.Colors.accentSecondary,
@@ -108,7 +112,7 @@ struct GymSelectionSheet: View {
                                 .padding(Theme.Spacing.lg)
                                 .softCard(elevation: 1)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PressableCardButtonStyle())
                         }
                     }
                     .padding(Theme.Layout.screenGutter)
@@ -165,11 +169,17 @@ struct GymSelectionSheet: View {
 
                 if selected == selection {
                     Image(systemName: "checkmark.circle.fill")
+                        .accessibilityHidden(true)
                         .font(Theme.Typography.bodyLarge)
                         .foregroundColor(Theme.Colors.accent)
                 }
             }
-            .ledgerRow()
+            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.vertical, Theme.Spacing.sm)
+            .frame(minHeight: 56)
+            .background(selected == selection ? Theme.Colors.accentTint : Theme.Colors.panel,
+                        in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
+            .contentShape(.rect)
         }
         .buttonStyle(PressableCardButtonStyle())
         .accessibilityElement(children: .combine)

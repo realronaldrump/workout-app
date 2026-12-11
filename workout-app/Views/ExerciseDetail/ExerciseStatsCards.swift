@@ -285,7 +285,7 @@ struct ExerciseStatsCards: View {
                         title: ExerciseLoad.weightMetricTitle(for: exerciseName),
                         value: ExerciseLoad.formatWeight(stats.maxWeight, exerciseName: exerciseName),
                         icon: "scalemass.fill",
-                        color: Theme.Colors.accentSecondary,
+                        color: Theme.Colors.accent,
                         delta: Self.recentDelta(
                             series.topWeights,
                             higherIsBetter: !isAssisted
@@ -298,7 +298,7 @@ struct ExerciseStatsCards: View {
                         title: "Sessions",
                         value: "\(history.count)",
                         icon: "calendar",
-                        color: Theme.Colors.accentSecondary,
+                        color: Theme.Colors.accent,
                         footnote: series.medianGapDays.map { String(format: "every %.0f days", $0) },
                         onTap: { open(.sessions) }
                     )
@@ -320,7 +320,7 @@ struct ExerciseStatsCards: View {
                         value: SharedFormatters.volumeWithUnit(stats.maxVolume),
                         icon: "chart.bar.fill",
                         color: Theme.Colors.success,
-                        footnote: "best of \(history.count) sessions",
+                        footnote: "best of \(SharedFormatters.count(history.count, "session"))",
                         delta: Self.recentDelta(series.volumes),
                         sparkline: series.volumes,
                         onTap: { open(.sessionVolume) }
@@ -382,62 +382,39 @@ private struct ExerciseStatTile: View {
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Label(title, systemImage: icon)
+                .font(Theme.Typography.captionStrong)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.trailing, Theme.Spacing.md)
+                .multilineTextAlignment(.leading)
+
             Text(value)
                 .font(Theme.Typography.number)
                 .foregroundStyle(Theme.Colors.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .allowsTightening(true)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                .minimumScaleFactor(0.65)
                 .contentTransition(.numericText())
-                // The wrapping tile button draws its own chevron in the trailing corner.
-                .padding(.trailing, Theme.Spacing.lg)
 
-            // The delta rides with the label rather than the value, so a wide value
-            // like "10.2k lbs" keeps the full width it needs.
-            (dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
-                : AnyLayout(HStackLayout(spacing: Theme.Spacing.xs))) {
-                HStack(spacing: 6) {
-                    RoundedRectangle(cornerRadius: 1, style: .continuous)
-                        .fill(color)
-                        .frame(width: 3, height: 12)
-                        .accessibilityHidden(true)
-                    Text(title)
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
-
-                if let delta, !delta.isFlat {
-                    DeltaTag(delta: delta)
-                }
+            if sparkline.count >= 2 {
+                Sparkline(values: sparkline, tint: color)
+                    .frame(height: 30)
+                    .padding(.vertical, Theme.Spacing.xs)
             }
 
-            // Both slots are always reserved so tiles in a row end up the same
-            // height whether or not they have a series behind them.
-            Group {
-                if sparkline.count >= 2 {
-                    Sparkline(values: sparkline, tint: Theme.Colors.textPrimary, areaFill: false)
-                } else {
-                    Color.clear
-                }
+            if let delta, !delta.isFlat {
+                DeltaTag(delta: delta, suffix: "last 5")
             }
-            .frame(height: 26)
-            .padding(.top, Theme.Spacing.xs)
-
-            Text(footnote ?? " ")
-                .font(Theme.Typography.caption2)
-                .foregroundStyle(Theme.Colors.textTertiary)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                .fixedSize(horizontal: false, vertical: true)
+            if let footnote {
+                Text(footnote)
+                    .font(Theme.Typography.caption2)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, Theme.Spacing.md)
+        .padding(Theme.Spacing.md)
         .softCard(cornerRadius: Theme.CornerRadius.large)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
@@ -446,7 +423,7 @@ private struct ExerciseStatTile: View {
     private var accessibilityLabel: String {
         var parts = ["\(title), \(value)"]
         if let delta, !delta.isFlat {
-            parts.append("recent sessions \(delta.label)")
+            parts.append("last five sessions versus the prior five, \(delta.label)")
         }
         if let footnote { parts.append(footnote) }
         return parts.joined(separator: ", ")

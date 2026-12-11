@@ -1,7 +1,9 @@
 import SwiftUI
 
 struct SessionExerciseContext {
-    let history: [(date: Date, sets: [WorkoutSet])]
+    /// Resolve history only when the source changes, outside the numeric input loop.
+    let historicalBestWeight: Double?
+    let lastSessionSets: [WorkoutSet]
     let isCardio: Bool
     let cardioConfig: ResolvedCardioMetricConfiguration?
     let recommendation: ExerciseRecommendation?
@@ -16,10 +18,10 @@ private struct SetCompletionBadge: View {
     var body: some View {
         ZStack {
             Circle()
-                .fill(isCompleted ? Theme.Colors.success : Color.clear)
+                .fill(isCompleted ? Theme.Colors.success : Theme.Colors.panel)
             if !isCompleted {
                 Circle()
-                    .strokeBorder(Theme.Colors.ink, lineWidth: 2)
+                    .strokeBorder(Theme.Colors.accent, lineWidth: 1.5)
             }
             if isCompleted {
                 Image(systemName: "checkmark")
@@ -29,7 +31,9 @@ private struct SetCompletionBadge: View {
             } else {
                 Text("\(order)")
                     .font(Theme.Typography.subheadlineBold)
-                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .foregroundStyle(Theme.Colors.accent)
+                    .minimumScaleFactor(0.5)
+                    .lineLimit(1)
                     .transition(.opacity)
             }
         }
@@ -48,56 +52,39 @@ struct SessionExerciseCard: View {
     let context: SessionExerciseContext?
     let weightUnit: String
     let weightIncrement: Double
-    let dataManager: WorkoutDataManager
-    let annotationsManager: WorkoutAnnotationsManager
-    let gymProfilesManager: GymProfilesManager
     let sessionManager: WorkoutSessionManager
+    let onShowHistory: () -> Void
 
-    @State private var showingHistory = false
     @State private var showingRemoveExerciseAlert = false
     @State private var showingCoaching = false
+    @State private var narrowTable = false
+
+    private var useStackedFields: Bool {
+        narrowTable || dynamicTypeSize >= .xxLarge
+    }
 
     var body: some View {
         let rec = context?.recommendation
         let isCardio = context?.isCardio ?? false
         let cardioConfig = context?.cardioConfig
 
-        let historicalBest = historicalBestWeight
+        let historicalBest = context?.historicalBestWeight
         let prSetID = personalRecordSetID(historicalBest: historicalBest)
 
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            HStack(alignment: .top, spacing: Theme.Spacing.md) {
-                VStack(alignment: .leading, spacing: 6) {
-                    let titleLayout = dynamicTypeSize.isAccessibilitySize
-                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
-                        : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm))
-                    titleLayout {
-                        Text(exercise.name)
-                            .font(Theme.Typography.title3)
-                            .foregroundStyle(Theme.Colors.textPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityAddTraits(.isHeader)
-                        if !exercise.sets.isEmpty { setProgressChip }
-                    }
-
-                    if let rec {
-                        Text(recommendationLine(rec))
-                            .font(Theme.Typography.subheadline)
-                            .foregroundColor(Theme.Colors.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } else if isCardio {
-                        Text("Cardio")
-                            .font(Theme.Typography.subheadline)
-                            .foregroundColor(Theme.Colors.textSecondary)
-                    } else {
-                        Text("Loading suggestion")
-                            .font(Theme.Typography.subheadline)
-                            .foregroundColor(Theme.Colors.textTertiary)
-                    }
-
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            HStack(alignment: .top, spacing: Theme.Spacing.sm) {
+                let titleLayout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm))
+                titleLayout {
+                    Text(exercise.name)
+                        .font(Theme.Typography.title3)
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    if !exercise.sets.isEmpty { setProgressChip }
                 }
-
-                Spacer()
+                Spacer(minLength: 0)
 
                 if isCardio {
                     AppHelpButton(
@@ -107,7 +94,7 @@ struct SessionExerciseCard: View {
                 }
                 Menu {
                     Button("Exercise history", systemImage: "clock.arrow.circlepath") {
-                        showingHistory = true
+                        onShowHistory()
                     }
                     if let position = exercisePosition {
                         if position.index > 0 {
@@ -135,8 +122,9 @@ struct SessionExerciseCard: View {
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(Theme.Typography.bodyBold)
-                        .foregroundColor(Theme.Colors.textPrimary)
+                        .foregroundStyle(Theme.Colors.textSecondary)
                         .frame(width: Theme.Layout.minimumTapTarget, height: Theme.Layout.minimumTapTarget)
+                        .background(Theme.Colors.panelInset, in: Circle())
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -147,29 +135,41 @@ struct SessionExerciseCard: View {
                 DisclosureGroup(isExpanded: $showingCoaching) {
                     VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                         if !rec.warmup.isEmpty {
-                            Text("Warm-up: " + rec.warmup.map { "\(formatWeight($0.weight)) \(weightUnit) × \($0.reps)" }.joined(separator: ", "))
+                            Text("Warm-up · " + rec.warmup.map { "\(formatWeight($0.weight)) \(weightUnit) × \($0.reps)" }.joined(separator: ", "))
                                 .font(Theme.Typography.subheadline)
                                 .foregroundStyle(Theme.Colors.textPrimary)
                         }
-                        Text(rec.rationale)
-                            .font(Theme.Typography.subheadline)
-                            .foregroundStyle(Theme.Colors.textSecondary)
+                        if !rec.rationale.isEmpty {
+                            Text(rec.rationale)
+                                .font(Theme.Typography.subheadline)
+                                .foregroundStyle(Theme.Colors.textSecondary)
+                        }
                     }
                     .padding(.top, Theme.Spacing.sm)
                 } label: {
-                    Text("Warm-up and suggestion")
+                    Label(recommendationLine(rec), systemImage: "scope")
                         .font(Theme.Typography.subheadlineStrong)
-                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .foregroundStyle(Theme.Colors.accent)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityHint("Shows the warm-up and reason for this suggestion")
                 }
-                .tint(Theme.Colors.textPrimary)
+                .tint(Theme.Colors.accent)
+                .padding(.horizontal, Theme.Spacing.sm)
+                .frame(minHeight: Theme.Layout.minimumTapTarget)
+                .padding(.vertical, showingCoaching ? Theme.Spacing.sm : 0)
+                .background(Theme.Colors.accentTint, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
+            } else if let rec {
+                Text(recommendationLine(rec))
+                    .font(Theme.Typography.subheadline)
+                    .foregroundStyle(Theme.Colors.textSecondary)
             }
 
-            if !isCardio && !dynamicTypeSize.isAccessibilitySize && !exercise.sets.isEmpty {
-                setTableHeader
+            if !isCardio && !useStackedFields && !exercise.sets.isEmpty {
+                setTableHeader.padding(.top, Theme.Spacing.xs)
             }
 
-            LazyVStack(spacing: isCardio || dynamicTypeSize.isAccessibilitySize ? Theme.Spacing.sm : 2) {
-                let recentSets = lastSessionSets
+            LazyVStack(spacing: isCardio || useStackedFields ? Theme.Spacing.sm : 3) {
+                let recentSets = context?.lastSessionSets ?? []
                 ForEach(Array(exercise.sets.enumerated()), id: \.element.id) { index, set in
                     SessionSetRow(
                         exerciseId: exercise.id,
@@ -182,6 +182,7 @@ struct SessionExerciseCard: View {
                         weightUnit: weightUnit,
                         weightIncrement: weightIncrement,
                         cardioConfig: cardioConfig,
+                        useStackedFields: useStackedFields,
                         isPersonalBest: prSetID == set.id,
                         personalBestThreshold: personalBestThreshold(excluding: set.id, historicalBest: historicalBest)
                     )
@@ -219,34 +220,25 @@ struct SessionExerciseCard: View {
                         Text("Add set")
                             .font(Theme.Typography.headline)
                     }
-                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .foregroundStyle(Theme.Colors.accent)
                     .frame(maxWidth: .infinity, minHeight: Theme.Layout.minimumTapTarget)
-                    .background(
-                        RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
-                            .fill(Theme.Colors.panelInset)
-                    )
+                    .background(Theme.Colors.panelInset, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
                     .contentShape(.rect)
                 }
                 .buttonStyle(AppInteractionButtonStyle())
             }
         }
+        .onGeometryChange(for: Bool.self) { geometry in
+            geometry.size.width < SessionSetColumns.minimumTableWidth
+        } action: { narrowTable = $0 }
         .animation(reduceMotion ? nil : Theme.Animation.spring, value: exercise.sets.map(\.id))
         .padding(Theme.Spacing.md)
         .softCard()
         .overlay(
             RoundedRectangle(cornerRadius: Theme.CornerRadius.xlarge, style: .continuous)
-                .strokeBorder(Theme.Colors.success.opacity(isAllSetsDone ? 1 : 0), lineWidth: 2)
+                .strokeBorder(Theme.Colors.success.opacity(isAllSetsDone ? 0.45 : 0), lineWidth: 1)
         )
         .animation(reduceMotion ? nil : Theme.Animation.spring, value: isAllSetsDone)
-        .navigationDestination(isPresented: $showingHistory) {
-            ExerciseDetailView(
-                exerciseName: exercise.name,
-                dataManager: dataManager,
-                annotationsManager: annotationsManager,
-                gymProfilesManager: gymProfilesManager
-            )
-            .toolbar(.visible, for: .navigationBar)
-        }
         .alert("Remove exercise?", isPresented: $showingRemoveExerciseAlert) {
             Button("Cancel", role: .cancel) {}
             Button("Remove", role: .destructive) {
@@ -263,7 +255,7 @@ struct SessionExerciseCard: View {
 
     /// Column labels for the set table, aligned with `SessionSetRow`'s compact layout.
     private var setTableHeader: some View {
-        HStack(spacing: Theme.Spacing.sm) {
+        HStack(spacing: SessionSetColumns.gap) {
             Text("Set")
                 .frame(width: SessionSetColumns.set)
             Text("Last time")
@@ -275,7 +267,7 @@ struct SessionExerciseCard: View {
             Color.clear
                 .frame(width: SessionSetColumns.check, height: 1)
         }
-        .font(Theme.Typography.caption)
+        .font(Theme.Typography.captionStrong)
         .foregroundStyle(Theme.Colors.textSecondary)
         .padding(.horizontal, 4)
         .accessibilityHidden(true)
@@ -311,17 +303,6 @@ struct SessionExerciseCard: View {
         .accessibilityLabel("\(completedSetCount) of \(exercise.sets.count) sets complete")
     }
 
-    /// Best tracked load from saved history. Nil for cardio or brand-new exercises,
-    /// so a first session never lights up every set as a record.
-    private var historicalBestWeight: Double? {
-        guard context?.isCardio == false, let history = context?.history else { return nil }
-        let weights = history
-            .flatMap(\.sets)
-            .map(\.weight)
-            .filter { ExerciseLoad.isTrackedWeight($0, exerciseName: exercise.name) }
-        return ExerciseLoad.bestWeight(in: weights, exerciseName: exercise.name)
-    }
-
     private func completedTrackedWeight(_ set: ActiveSet) -> Double? {
         guard set.isCompleted, (set.reps ?? 0) > 0, let weight = set.weight,
               ExerciseLoad.isTrackedWeight(weight, exerciseName: exercise.name) else { return nil }
@@ -349,12 +330,6 @@ struct SessionExerciseCard: View {
             .filter { $0.id != setID }
             .compactMap { completedTrackedWeight($0) }
         return ExerciseLoad.bestWeight(in: others + [historicalBest], exerciseName: exercise.name)
-    }
-
-    /// Sets from the most recent saved session of this exercise, in set order.
-    private var lastSessionSets: [WorkoutSet] {
-        guard let latest = context?.history.max(by: { $0.date < $1.date }) else { return [] }
-        return latest.sets.sorted { $0.setOrder < $1.setOrder }
     }
 
     private var exercisePosition: (index: Int, count: Int)? {
@@ -390,11 +365,13 @@ struct SessionExerciseCard: View {
 // MARK: - Set Row
 
 /// Column widths shared by the set table header and its rows.
-enum SessionSetColumns {
-    static let set: CGFloat = 30
-    static let weight: CGFloat = 84
-    static let reps: CGFloat = 60
+nonisolated private enum SessionSetColumns {
+    static let set: CGFloat = 44
+    static let weight: CGFloat = 76
+    static let reps: CGFloat = 54
     static let check: CGFloat = 44
+    static let gap: CGFloat = 5
+    static let minimumTableWidth: CGFloat = set + weight + reps + check + gap * 4 + 8 + 56
 }
 
 private struct SessionSetRow: View {
@@ -406,6 +383,7 @@ private struct SessionSetRow: View {
     let weightUnit: String
     let weightIncrement: Double
     let cardioConfig: ResolvedCardioMetricConfiguration?
+    let useStackedFields: Bool
     let isPersonalBest: Bool
     let personalBestThreshold: Double?
 
@@ -434,9 +412,11 @@ private struct SessionSetRow: View {
         weightUnit: String,
         weightIncrement: Double,
         cardioConfig: ResolvedCardioMetricConfiguration?,
+        useStackedFields: Bool,
         isPersonalBest: Bool = false,
         personalBestThreshold: Double? = nil
     ) {
+        self.useStackedFields = useStackedFields
         self.isPersonalBest = isPersonalBest
         self.personalBestThreshold = personalBestThreshold
         self.exerciseId = exerciseId
@@ -456,7 +436,7 @@ private struct SessionSetRow: View {
     /// Strength sets log from a single table line; cardio and accessibility sizes
     /// keep the roomier stacked layout with labelled fields.
     private var usesCompactRow: Bool {
-        cardioConfig == nil && !dynamicTypeSize.isAccessibilitySize
+        cardioConfig == nil && !useStackedFields
     }
 
     var body: some View {
@@ -503,11 +483,14 @@ private struct SessionSetRow: View {
 
                     Spacer()
                     if nextField != nil {
-                        Button("Next") { focusedField = nextField }
+                        Button { focusedField = nextField } label: {
+                            Image(systemName: "chevron.forward")
+                        }
+                        .accessibilityLabel("Next field")
                     }
                     Button("Log set", action: logSet)
                         .fontWeight(.semibold)
-                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .foregroundStyle(Theme.Colors.accent)
                 }
             }
         }
@@ -532,7 +515,7 @@ private struct SessionSetRow: View {
     /// Set number, last time, weight, reps, check: one line per set, like a log sheet.
     private var compactRow: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: Theme.Spacing.sm) {
+            HStack(spacing: SessionSetColumns.gap) {
                 setNumberMenu
                     .frame(width: SessionSetColumns.set)
 
@@ -554,7 +537,7 @@ private struct SessionSetRow: View {
                 checkButton
                     .frame(width: SessionSetColumns.check)
             }
-            .padding(.vertical, 6)
+            .padding(.vertical, 4)
             .padding(.horizontal, 4)
             .background(
                 RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
@@ -582,11 +565,15 @@ private struct SessionSetRow: View {
         Menu {
             setMenuItems
         } label: {
-            Text("\(set.order)")
-                .font(Theme.Typography.title3)
-                .foregroundStyle(set.isCompleted ? Theme.Colors.success : Theme.Colors.textPrimary)
-                .frame(minWidth: SessionSetColumns.set, minHeight: Theme.Layout.minimumTapTarget)
-                .contentShape(.rect)
+            HStack(spacing: 3) {
+                Text("\(set.order)")
+                    .font(Theme.Typography.headline)
+                Image(systemName: "chevron.down")
+                    .font(Theme.Iconography.micro)
+            }
+            .foregroundStyle(set.isCompleted ? Theme.Colors.success : Theme.Colors.textPrimary)
+            .frame(minWidth: SessionSetColumns.set, minHeight: Theme.Layout.minimumTapTarget)
+            .contentShape(.rect)
         }
         .accessibilityLabel("Set \(set.order) actions")
     }
@@ -619,8 +606,8 @@ private struct SessionSetRow: View {
                 applyLastSession(lastSessionSet)
             } label: {
                 Text(compactSummary(lastSessionSet))
-                    .font(Theme.Typography.subheadline)
-                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .font(Theme.Typography.subheadlineStrong)
+                    .foregroundStyle(Theme.Colors.accent)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     .frame(maxWidth: .infinity, minHeight: Theme.Layout.minimumTapTarget, alignment: .leading)
@@ -669,7 +656,7 @@ private struct SessionSetRow: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.CornerRadius.small, style: .continuous)
-                    .strokeBorder(focusedField == focus ? Theme.Colors.ink : Color.clear, lineWidth: 2)
+                    .strokeBorder(focusedField == focus ? Theme.Colors.accent : Color.clear, lineWidth: 2)
             )
             .accessibilityLabel("\(exerciseName), set \(set.order), \(title)")
     }
@@ -684,21 +671,20 @@ private struct SessionSetRow: View {
             .frame(maxWidth: .infinity, minHeight: Theme.Layout.minimumTapTarget)
     }
 
-    /// Empty ring to log the set; a filled green check once logged. Tapping a logged
-    /// set reopens it for editing.
+    /// An outlined check is available to log. A filled check reopens the set.
     private var checkButton: some View {
         Button {
             if set.isCompleted { editSet() } else { logSet() }
         } label: {
             ZStack {
                 Circle()
-                    .fill(set.isCompleted ? Theme.Colors.success : Color.clear)
+                    .fill(set.isCompleted ? Theme.Colors.success : Theme.Colors.accentTint)
                 Circle()
-                    .strokeBorder(set.isCompleted ? Theme.Colors.success : Theme.Colors.ink, lineWidth: 2)
+                    .strokeBorder(set.isCompleted ? Theme.Colors.success : Theme.Colors.accent, lineWidth: 1.5)
                 Image(systemName: "checkmark")
                     .font(.system(size: 15, weight: .heavy))
-                    .foregroundStyle(set.isCompleted ? Theme.Colors.onAccent : Theme.Colors.textPrimary)
-                    .opacity(set.isCompleted ? 1 : 0.35)
+                    .foregroundStyle(set.isCompleted ? Theme.Colors.onAccent : Theme.Colors.accent)
+                    .scaleEffect(set.isCompleted ? 1 : 0.8)
             }
             .frame(width: 36, height: 36)
             .frame(width: Theme.Layout.minimumTapTarget, height: Theme.Layout.minimumTapTarget)
@@ -730,13 +716,12 @@ private struct SessionSetRow: View {
                         applyLastSession(lastSessionSet)
                     } label: {
                         HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
-                            Text("Last time: \(summary(lastSessionSet))")
+                            Label("Use last time · \(summary(lastSessionSet))", systemImage: "arrow.uturn.backward")
                                 .multilineTextAlignment(.leading)
-                                .underline(color: Theme.Colors.rule)
                             Spacer(minLength: 0)
                         }
                         .font(Theme.Typography.subheadline)
-                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .foregroundStyle(Theme.Colors.accent)
                         .frame(maxWidth: .infinity, minHeight: Theme.Layout.minimumTapTarget)
                         .contentShape(.rect)
                     }
@@ -918,7 +903,7 @@ private struct SessionSetRow: View {
     private func fieldBorder(_ focus: Field) -> some View {
         RoundedRectangle(cornerRadius: Theme.CornerRadius.small, style: .continuous)
             .strokeBorder(
-                focusedField == focus ? Theme.Colors.ink : Theme.Colors.rule,
+                focusedField == focus ? Theme.Colors.accent : Theme.Colors.rule,
                 lineWidth: focusedField == focus ? 2 : 1
             )
     }
@@ -1103,16 +1088,14 @@ private struct SessionSetRow: View {
         let current = parseDouble(weightText) ?? 0
         let updated = current + amount
         guard updated.isFinite else { return }
-        weightText = WorkoutValueFormatter.weightText(max(0, updated))
-        commitImmediately()
+        textBinding(for: .weight).wrappedValue = WorkoutValueFormatter.weightText(max(0, updated))
     }
 
     private func adjustReps(by amount: Int) {
         let current = WorkoutValueFormatter.parseWholeNumber(repsText) ?? 0
         let (updated, overflow) = current.addingReportingOverflow(amount)
         guard !overflow else { return }
-        repsText = String(max(0, updated))
-        commitImmediately()
+        textBinding(for: .reps).wrappedValue = String(max(0, updated))
     }
 
     private func applyLastSession(_ source: WorkoutSet) {

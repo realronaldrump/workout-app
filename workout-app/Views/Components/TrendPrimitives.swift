@@ -41,8 +41,8 @@ nonisolated struct TrendDelta: Hashable, Sendable {
 
 struct DeltaTag: View {
     let delta: TrendDelta
-    var suffix: String? = nil
-    var tintOverride: Color? = nil
+    var suffix: String?
+    var tintOverride: Color?
 
     private var tint: Color { tintOverride ?? delta.tint }
 
@@ -52,10 +52,12 @@ struct DeltaTag: View {
                 .accessibilityHidden(true)
 
             Text(delta.label)
+                .monospacedDigit()
+                .contentTransition(.numericText())
 
             if let suffix, !suffix.isEmpty {
                 Text(suffix)
-                    .foregroundStyle(tint.opacity(0.82))
+                    .foregroundStyle(Theme.Colors.textSecondary)
             }
         }
         .font(Theme.Typography.caption2Bold)
@@ -64,9 +66,31 @@ struct DeltaTag: View {
         .padding(.vertical, 3)
         .background(
             RoundedRectangle(cornerRadius: Theme.CornerRadius.tag, style: .continuous)
-                .fill(tint.opacity(Theme.Opacity.mediumFill))
+                .fill(tint.opacity(Theme.Opacity.subtleFill))
         )
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The curve carries the value. A fade keeps the channel below it visually secondary.
+func chartAreaGradient(_ tint: Color) -> LinearGradient {
+    LinearGradient(
+        colors: [tint.opacity(0.23), tint.opacity(0.07), tint.opacity(0.01)],
+        startPoint: .top, endPoint: .bottom
+    )
+}
+
+/// Target ring used for the single reading under inspection in every trend view.
+struct ChartFocusMarker: View {
+    let tint: Color
+
+    var body: some View {
+        Circle()
+            .fill(Theme.Colors.panel)
+            .frame(width: 11, height: 11)
+            .overlay { Circle().strokeBorder(tint, lineWidth: 3) }
+            .background { Circle().fill(tint.opacity(0.18)).padding(-5) }
+            .accessibilityHidden(true)
     }
 }
 
@@ -84,7 +108,7 @@ struct Sparkline: View {
             if points.count >= 2 {
                 if areaFill {
                     areaPath(points: points, size: geometry.size)
-                        .fill(tint.opacity(0.1))
+                        .fill(chartAreaGradient(tint))
                 }
 
                 linePath(points: points)
@@ -117,13 +141,14 @@ struct Sparkline: View {
         }
 
         let span = maximum - minimum
-        let step = size.width / CGFloat(finiteValues.count - 1)
+        let inset = min(showsEndDot ? 5.0 : 1.0, min(size.width, size.height) / 4)
+        let step = (size.width - inset * 2) / CGFloat(finiteValues.count - 1)
 
         return finiteValues.enumerated().map { index, value in
             let normalized = span == 0 ? 0.5 : (value - minimum) / span
             return CGPoint(
-                x: CGFloat(index) * step,
-                y: size.height - (CGFloat(normalized) * size.height)
+                x: inset + CGFloat(index) * step,
+                y: size.height - inset - CGFloat(normalized) * (size.height - inset * 2)
             )
         }
     }
@@ -156,7 +181,7 @@ struct InlineStat: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let icon: String
     let value: String
-    var label: String? = nil
+    var label: String?
     var tint: Color = Theme.Colors.textTertiary
 
     var body: some View {

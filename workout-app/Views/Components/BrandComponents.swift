@@ -46,8 +46,7 @@ struct HeroCardBackground: View {
 
 // MARK: - Icon Mark
 
-/// A plain symbol in its meaning color. Tiles, gradients, and glows are gone; the
-/// frame keeps rows aligned where icons used to sit in squares.
+/// Align related destinations using a soft wash of the symbol's own tint.
 struct IconTile: View {
     let systemImage: String
     let tint: Color
@@ -58,13 +57,14 @@ struct IconTile: View {
             .font(.system(size: size * 0.5, weight: .semibold))
             .foregroundStyle(tint)
             .frame(width: size, height: size)
+            .background(tint.opacity(0.11), in: RoundedRectangle(cornerRadius: size * 0.33, style: .continuous))
             .accessibilityHidden(true)
     }
 }
 
 // MARK: - Progress Ring
 
-/// Circular progress with square caps, drawn in a single flat tone.
+/// Circular progress with a rounded leading edge.
 struct ProgressRing: View {
     let progress: Double
     var lineWidth: CGFloat = 10
@@ -85,7 +85,7 @@ struct ProgressRing: View {
 
             Circle()
                 .trim(from: 0, to: displayedProgress)
-                .stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .butt))
+                .stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
         .padding(lineWidth / 2)
@@ -266,9 +266,9 @@ struct SectionHeading<Accessory: View>: View {
     var body: some View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
-            : AnyLayout(HStackLayout(alignment: .lastTextBaseline, spacing: Theme.Spacing.sm))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: Theme.Spacing.sm))
         layout {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 Text(title)
                     .font(Theme.Typography.sectionHeader2)
                     .foregroundStyle(Theme.Colors.textPrimary)

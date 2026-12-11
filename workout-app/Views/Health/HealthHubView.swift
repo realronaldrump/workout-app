@@ -9,6 +9,7 @@ struct HealthHubView: View {
     @EnvironmentObject private var dateRangeContext: HealthDateRangeContext
     @EnvironmentObject private var bodyStore: BodyStore
 
+    @AppStorage("healthFeaturedMetric") private var featuredMetric = ""
     @State private var timelineDensity: TimelineDensity = .compact
     @State private var timelineSortOrder: DailyTimelineSortOrder = .newestFirst
     @State private var selectedMetric: HealthMetric?
@@ -51,22 +52,18 @@ struct HealthHubView: View {
     private var headerSubtitle: String {
         let dayCount = cachedDailyData.count
         let countLabel = dayCount == 1 ? "1 day of data" : "\(dayCount) days of data"
-        return "\(rangeLabel). \(countLabel)."
+        return "\(rangeLabel) · \(countLabel)"
     }
 
-    private var headlineInsight: String? {
-        guard let card = cachedSummaryCards
-            .filter({ $0.delta != nil })
-            .max(by: {
-                abs($0.delta?.percentChange ?? 0) < abs($1.delta?.percentChange ?? 0)
-            }),
-            let delta = card.delta else { return nil }
-        let change = Int(abs(delta.percentChange).rounded())
-        let unit = card.unit.isEmpty ? "" : " \(card.unit)"
-        let comparison = delta.isFlat
-            ? "level with the prior period"
-            : "\(change)% \(delta.percentChange > 0 ? "higher" : "lower") than the prior period"
-        return "Biggest change: \(card.metric.narrativeNoun) averaged \(card.value)\(unit), \(comparison)."
+    /// Start with the strongest period-over-period change. Keep the user's
+    /// pinned metric even if a shorter range temporarily has no samples for it.
+    private var featuredReading: HealthSummaryCardModel? {
+        if let pinned = cachedSummaryCards.first(where: { $0.id == featuredMetric }) {
+            return pinned
+        }
+        return cachedSummaryCards.max {
+            abs($0.delta?.percentChange ?? 0) < abs($1.delta?.percentChange ?? 0)
+        }
     }
 
     var body: some View {
@@ -82,7 +79,10 @@ struct HealthHubView: View {
                     } else {
                         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                             timeRangeSection
-                            headerSection
+                            Text(headerSubtitle)
+                                .font(Theme.Typography.footnote)
+                                .foregroundStyle(Theme.Colors.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
 
                         if let error = operationError ?? healthManager.syncError {
@@ -97,6 +97,7 @@ struct HealthHubView: View {
                             }
                         }
 
+                        syncStatusRow
                         categorySection
 
                         if !cachedDailyData.isEmpty {
@@ -144,17 +145,6 @@ struct HealthHubView: View {
         }
     }
 
-    private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(headerSubtitle)
-                .font(Theme.Typography.subheadline)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            syncStatusRow
-        }
-    }
-
     private var syncStatusRow: some View {
         (dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
@@ -176,19 +166,16 @@ struct HealthHubView: View {
             .frame(minHeight: Theme.Layout.minimumTapTarget)
         } else {
             if let lastSync = healthManager.lastDailySyncDate {
-                Text("Synced \(formatSyncDate(lastSync))")
-                    .font(Theme.Typography.subheadline)
+                Label("Synced \(formatSyncDate(lastSync))", systemImage: "heart.text.square")
+                    .font(Theme.Typography.footnote)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Button {
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            AppPillButton(title: "Sync now", systemImage: "arrow.clockwise", variant: .subtle) {
                 Task { await catchUpRecentHealthData(force: true) }
-            } label: {
-                TextLinkLabel(title: "Sync now", showsChevron: false)
-                    .underline()
             }
-            .buttonStyle(.plain)
         }
     }
 
@@ -196,31 +183,95 @@ struct HealthHubView: View {
         HealthDateRangeSection(earliestDate: earliestDate, showsResolvedLabel: false)
     }
 
+    @ViewBuilder
     private var summarySection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            SectionHeading(title: "Readings", subtitle: "Daily averages for the range")
-
-            if let headlineInsight {
-                Text(headlineInsight)
-                    .font(Theme.Typography.callout)
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, Theme.Spacing.xs)
-            }
-
-            VStack(spacing: 0) {
-                ForEach(Array(cachedSummaryCards.enumerated()), id: \.element.id) { index, card in
-                    Button {
-                        Haptics.selection()
-                        selectedMetric = card.metric
-                    } label: {
-                        HealthReadingRow(model: card, showsRule: index > 0 || headlineInsight != nil)
+        if let featured = featuredReading {
+            let remaining = cachedSummaryCards.filter { $0.id != featured.id }
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        Label(featured.title, systemImage: featured.icon)
+                            .font(Theme.Typography.title4Bold)
+                            .foregroundStyle(featured.tint)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 0)
+                        featuredMenu
+                    }
+                    Button { openReading(featured) } label: {
+                        FeaturedHealthReading(model: featured)
                     }
                     .buttonStyle(PressableCardButtonStyle())
-                    .accessibilityIdentifier("health-summary-\(card.metric.rawValue)")
+                    .accessibilityIdentifier("health-summary-\(featured.id)")
+                    .accessibilityHint("Opens \(featured.title)")
+                }
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.top, Theme.Spacing.sm)
+                .padding(.bottom, Theme.Spacing.lg)
+                .background {
+                    RoundedRectangle(cornerRadius: Theme.CornerRadius.xlarge, style: .continuous)
+                        .fill(LinearGradient(
+                            colors: [featured.tint.opacity(0.12), .clear],
+                            startPoint: .topTrailing, endPoint: .bottomLeading
+                        ))
+                }
+                .softCard()
+
+                if !remaining.isEmpty {
+                    VStack(spacing: 0) {
+                        ForEach(Array(remaining.enumerated()), id: \.element.id) { index, card in
+                            Button { openReading(card) } label: {
+                                HealthReadingRow(model: card, showsRule: index > 0)
+                            }
+                            .buttonStyle(PressableCardButtonStyle())
+                            .accessibilityIdentifier("health-summary-\(card.id)")
+                            .accessibilityHint("Opens \(card.title)")
+                            .contextMenu {
+                                Button("Pin to top", systemImage: "pin") {
+                                    featuredMetric = card.id
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, Theme.Spacing.md)
+                    .softCard()
                 }
             }
+            .animation(reduceMotion ? nil : Theme.Animation.smooth, value: featuredMetric)
         }
+    }
+
+    private var featuredMenu: some View {
+        Menu {
+            Picker("Featured reading", selection: $featuredMetric) {
+                Label("Automatic", systemImage: "arrow.up.arrow.down")
+                    .tag("")
+                ForEach(cachedSummaryCards) { card in
+                    Label(card.title, systemImage: card.icon).tag(card.id)
+                }
+                if !featuredMetric.isEmpty,
+                   !cachedSummaryCards.contains(where: { $0.id == featuredMetric }),
+                   let unavailable = HealthMetric(rawValue: featuredMetric) {
+                    Text("\(unavailable.title) · No readings").tag(featuredMetric).disabled(true)
+                }
+            }
+        } label: {
+            Image(systemName: featuredMetric.isEmpty ? "slider.horizontal.3" : "pin.fill")
+                .font(Theme.Iconography.mediumStrong)
+                .foregroundStyle(Theme.Colors.accent)
+                .frame(width: 34, height: 34)
+                .background(Theme.Colors.accent.opacity(0.10), in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .accessibilityLabel("Choose featured reading")
+        .accessibilityValue(HealthMetric(rawValue: featuredMetric)?.title ?? "Automatic")
+        .accessibilityIdentifier("health-featured-picker")
+    }
+
+    private func openReading(_ card: HealthSummaryCardModel) {
+        Haptics.selection()
+        selectedMetric = card.metric
     }
 
     private var dailyTimelineSection: some View {
@@ -326,6 +377,12 @@ struct HealthHubView: View {
 
     private var accessCard: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+            Image(systemName: "heart.text.square.fill")
+                .font(Theme.Iconography.dashboard)
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(HealthMetric.restingHeartRate.accentColor)
+                .accessibilityHidden(true)
+
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 Text(healthManager.authorizationStatus == .denied ? "Health access is off." : "Apple Health isn't connected.")
                     .font(Theme.Typography.displayHeroCompact)
@@ -360,8 +417,14 @@ struct HealthHubView: View {
                     Task { await connectAndSync() }
                 }
             }
+            if let operationError {
+                Text(operationError)
+                    .font(Theme.Typography.callout)
+                    .foregroundStyle(Theme.Colors.error)
+            }
         }
-        .padding(.top, Theme.Spacing.lg)
+        .padding(Theme.Spacing.lg)
+        .softCard()
     }
 
     private var accessDescription: String {
@@ -452,6 +515,7 @@ struct HealthHubView: View {
 
         let range = DateInterval(start: syncStart, end: syncEnd)
 
+        operationError = nil
         isCatchUpSyncing = true
         defer { isCatchUpSyncing = false }
 
@@ -496,19 +560,8 @@ struct HealthHubView: View {
         fallbackData: [DailyHealthData],
         previousData: [DailyHealthData]
     ) -> [HealthSummaryCardModel] {
-        // Tints come from the metric so a card here matches the same metric's detail
-        // screen. Hardcoding them meant sleep read orange on this screen and violet on
-        // its own.
-        let configurations: [HealthSummaryConfiguration] = [
-            HealthSummaryConfiguration(metric: .sleep, title: "Sleep", tint: HealthMetric.sleep.accentColor, higherIsBetter: true),
-            HealthSummaryConfiguration(metric: .restingHeartRate, title: "Resting heart rate", tint: HealthMetric.restingHeartRate.accentColor, higherIsBetter: false),
-            HealthSummaryConfiguration(metric: .heartRateVariability, title: "HRV", tint: HealthMetric.heartRateVariability.accentColor, higherIsBetter: true),
-            HealthSummaryConfiguration(metric: .steps, title: "Steps", tint: HealthMetric.steps.accentColor, higherIsBetter: true),
-            HealthSummaryConfiguration(metric: .activeEnergy, title: "Active energy", tint: HealthMetric.activeEnergy.accentColor, higherIsBetter: true)
-        ]
-
-        return configurations.compactMap { configuration in
-            let metric = configuration.metric
+        let metrics: [HealthMetric] = [.sleep, .restingHeartRate, .heartRateVariability, .steps, .activeEnergy]
+        return metrics.compactMap { metric in
             let comparisonValues = comparisonData.compactMap { $0.value(for: metric) }
             let usesFallback = comparisonValues.isEmpty
             let values = usesFallback
@@ -521,17 +574,17 @@ struct HealthHubView: View {
             return HealthSummaryCardModel(
                 id: metric.id,
                 metric: metric,
-                title: configuration.title,
+                title: metric == .heartRateVariability ? "HRV" : metric.title,
                 value: metric.format(currentAverage),
                 unit: metric.displayUnit,
                 icon: metric.icon,
-                tint: configuration.tint,
-                average: currentAverage,
+                tint: metric.accentColor,
+                isPartial: usesFallback,
                 delta: previousAverage.flatMap {
                     TrendDelta(
                         current: currentAverage,
                         previous: $0,
-                        higherIsBetter: configuration.higherIsBetter
+                        higherIsBetter: metric.polarity != .lowerIsBetter
                     )
                 },
                 sparklineValues: values
@@ -573,26 +626,6 @@ struct HealthHubView: View {
         let source = dailyData ?? cachedDailyData
         cachedTimelineRows = DailyTimelineRowModel.rows(from: source, sortOrder: timelineSortOrder)
     }
-}
-
-private struct HealthSummaryCardModel: Identifiable {
-    let id: String
-    let metric: HealthMetric
-    let title: String
-    let value: String
-    let unit: String
-    let icon: String
-    let tint: Color
-    let average: Double
-    let delta: TrendDelta?
-    let sparklineValues: [Double]
-}
-
-private struct HealthSummaryConfiguration {
-    let metric: HealthMetric
-    let title: String
-    let tint: Color
-    let higherIsBetter: Bool
 }
 
 enum TimelineDensity {
@@ -673,99 +706,6 @@ private struct DailyTimelinePresentation {
     init(rows allRows: [DailyTimelineRowModel], density: TimelineDensity) {
         totalCount = allRows.count
         rows = DailyTimelineDisplayPolicy.visibleItems(from: allRows, density: density)
-    }
-}
-
-/// One reading on the board: its name and change on the left, the period's shape in
-/// its own hue, and the average at poster scale on the right.
-private struct HealthReadingRow: View {
-    let model: HealthSummaryCardModel
-    var showsRule = true
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: Theme.Spacing.md))
-        layout {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: Theme.Spacing.sm) {
-                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                        .fill(model.tint)
-                        .frame(width: 4, height: 16)
-                        .accessibilityHidden(true)
-                    Text(model.title)
-                        .font(Theme.Typography.headline)
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                        .lineLimit(2)
-                }
-                if let delta = model.delta {
-                    DeltaTag(delta: delta, suffix: "vs prior")
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if !dynamicTypeSize.isAccessibilitySize {
-                Sparkline(values: model.sparklineValues, tint: model.tint, areaFill: false)
-                    .frame(width: 72, height: 30)
-            }
-
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(model.value)
-                    .font(Theme.Typography.number)
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text(model.unit)
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-            }
-            .frame(minWidth: 96, alignment: .trailing)
-        }
-        .ledgerRow(showsRule: showsRule)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// A Health category in the index: its name in the display face and what it holds.
-private struct HealthCategoryRow: View {
-    let category: HealthHubCategory
-    /// A live reading shown at the trailing edge, such as trend weight on the Body row.
-    var value: String?
-    var showsRule = true
-
-    var body: some View {
-        HStack(spacing: Theme.Spacing.md) {
-            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                .fill(category.tint)
-                .frame(width: 4, height: 34)
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(category.title)
-                    .font(Theme.Typography.cardHeader)
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                Text(category.subtitle)
-                    .font(Theme.Typography.subheadline)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: Theme.Spacing.sm)
-
-            if let value {
-                Text(value)
-                    .font(Theme.Typography.numberSmall)
-                    .foregroundStyle(Theme.Colors.textPrimary)
-            }
-
-            Image(systemName: "chevron.right")
-                .font(Theme.Typography.captionBold)
-                .foregroundStyle(Theme.Colors.textTertiary)
-                .accessibilityHidden(true)
-        }
-        .ledgerRow(showsRule: showsRule)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -938,13 +878,14 @@ private struct DailyTimelineRow: View, Equatable {
         .ledgerRow(showsRule: showsRule)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(model.title), \(model.subtitle)")
+        .accessibilityValue(model.stats.map { "\($0.label) \($0.value) \($0.unit)" }.joined(separator: ", "))
     }
 
     private func timelineStat(_ stat: DailyTimelineStatModel) -> some View {
         HStack(spacing: 5) {
-            RoundedRectangle(cornerRadius: 1, style: .continuous)
-                .fill(statTint(for: stat.id))
-                .frame(width: 3, height: 12)
+            Image(systemName: stat.icon)
+                .font(Theme.Iconography.small)
+                .foregroundStyle(statTint(for: stat.id))
                 .accessibilityHidden(true)
             Text(stat.unit.isEmpty || stat.unit == "h" ? stat.value + stat.unit : "\(stat.value) \(stat.unit)")
                 .font(Theme.Typography.subheadlineStrong)

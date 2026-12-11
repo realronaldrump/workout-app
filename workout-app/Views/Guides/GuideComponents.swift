@@ -10,10 +10,7 @@ struct GuideHeroSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Image(systemName: icon)
-                .font(Theme.Typography.title3)
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .accessibilityHidden(true)
+            IconTile(systemImage: icon, tint: iconColor, size: 52)
 
             Text(title)
                 .font(Theme.Typography.screenTitle)
@@ -72,10 +69,7 @@ struct GuideFeatureCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Theme.Spacing.md) {
-            Image(systemName: icon)
-                .font(Theme.Typography.footnoteStrong)
-                .foregroundStyle(color)
-                .frame(width: 36, height: 36)
+            IconTile(systemImage: icon, tint: color)
 
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 Text(title)
@@ -979,8 +973,8 @@ struct DemoSessionBar: View {
                             .foregroundStyle(Theme.Colors.textPrimary)
 
                         Text("23:45, 4 exercises, 12 sets")
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(Theme.Colors.textSecondary)
+                            .font(Theme.Typography.caption)
+                            .foregroundStyle(Theme.Colors.textSecondary)
                     }
 
                     Spacer()
@@ -1026,12 +1020,5 @@ struct DemoSessionBar: View {
                 pulseScale = 1.3
             }
         }
-    }
-}
-
-extension View {
-    /// Guide sections used to slide in one by one; they now sit still like the rest of the app.
-    func scrollReveal(index: Int) -> some View {
-        self
     }
 }

@@ -6,25 +6,16 @@ struct PerformanceLabVariantSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            HStack {
-                Text("Workout variants")
-                    .font(Theme.Typography.title2)
-                    .foregroundColor(Theme.Colors.textPrimary)
-
-                AppHelpButton(
-                    title: "Workout variants",
-                    message: "Compares sessions with similar exercises, grouped by exercise order, duration, time, and gym. Differences do not establish cause."
-                )
-                Spacer()
-
+            SectionHeading(
+                title: "Workout variants",
+                help: "Compares similar sessions by exercise order, duration, time and gym."
+            ) {
                 NavigationLink {
                     WorkoutVariantReviewView()
                 } label: {
-                    Text("More")
-                        .font(Theme.Typography.captionBold)
-                        .foregroundColor(Theme.Colors.accent)
+                    TextLinkLabel(title: "See all")
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AppInteractionButtonStyle())
             }
 
             if patterns.isEmpty {

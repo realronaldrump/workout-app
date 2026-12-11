@@ -88,20 +88,20 @@ extension FeatureGuideManager {
                 subtitle: "Start a workout, check recovery, and see which muscles are due."
             )),
             GuideSection(content: .narrative(
-                "Today shows recovery signals, the muscle groups that are due, your week, and your latest result."
+                "Each workout fills part of the blue plate. Tap a checkmark to open that day’s workout, or tap Weekly goal to review your streaks."
             )),
             GuideSection(content: .sectionHeader("Recovery signals")),
             GuideSection(content: .narrative(
-                "Recovery signals compare your last 7 days with your 30-day average for sleep, heart rate variability, and resting heart rate."
+                "Recovery signals compare your last 7 days with the previous 30 days for sleep, heart rate variability, and resting heart rate."
             )),
             GuideSection(content: .demoRecoverySignals),
             GuideSection(content: .tip(
                 icon: "lightbulb.fill",
                 text: "Recovery signals need Apple Health and at least 2 days of data in the last 7."
             )),
-            GuideSection(content: .sectionHeader("Due for work")),
+            GuideSection(content: .sectionHeader("Training ideas")),
             GuideSection(content: .narrative(
-                "Due for work lists muscle groups you have not trained recently, with the days since you last trained each one and an exercise to start with."
+                "Tap an exercise name to review past sets. Tap + to start with that exercise, or hold it to choose another lift for the same muscle group."
             )),
             GuideSection(content: .featureGrid([
                 FeatureGridItem(icon: "clock.badge.exclamationmark", color: Theme.Colors.warning, title: "Recency", description: "Days since last trained"),
@@ -144,7 +144,7 @@ extension FeatureGuideManager {
             GuideSection(content: .steps([
                 GuideStep(number: 1, icon: "play.fill", title: "Tap Start workout", description: "On the Today tab, or from a muscle group that is due."),
                 GuideStep(number: 2, icon: "mappin.and.ellipse", title: "Choose a gym", description: "Optional. Lets you compare workouts by location later."),
-                GuideStep(number: 3, icon: "plus.circle.fill", title: "Add exercises", description: "Search or browse, then start logging sets."),
+                GuideStep(number: 3, icon: "plus.circle.fill", title: "Add exercises", description: "Pick lifts, arrange them in the tray, then add them to your workout."),
             ])),
             GuideSection(content: .sectionHeader("Logging sets")),
             GuideSection(content: .narrative(
@@ -157,7 +157,7 @@ extension FeatureGuideManager {
             )),
             GuideSection(content: .sectionHeader("The session bar")),
             GuideSection(content: .narrative(
-                "Minimize a workout to browse the app while it keeps running. The bar shows elapsed time, exercise count, and sets logged. Tap it to go back."
+                "Minimize a workout to browse the app while it keeps running. The bar shows remaining rest or elapsed time. Tap it to resume."
             )),
             GuideSection(content: .demoSessionBar),
             GuideSection(content: .sectionHeader("Finishing")),
@@ -269,7 +269,7 @@ extension FeatureGuideManager {
             )),
             GuideSection(content: .sectionHeader("Recovery signals")),
             GuideSection(content: .narrative(
-                "On Today, recovery signals compare your 7-day average with your own 30-day average, not a generic threshold."
+                "On Today, recovery signals compare your 7-day average with your average over the previous 30 days."
             )),
             GuideSection(content: .featureGrid([
                 FeatureGridItem(icon: "moon.zzz.fill", color: Theme.Colors.accentSecondary, title: "Sleep", description: "Duration vs your baseline"),
@@ -278,7 +278,7 @@ extension FeatureGuideManager {
             ])),
             GuideSection(content: .sectionHeader("Muscle recency")),
             GuideSection(content: .narrative(
-                "Muscle recency tracks when each muscle group was last trained and how often you trained it over 4, 8, and 12 weeks. It drives the Due for work list on Today."
+                "Muscle recency tracks when each muscle group was last trained and how often you trained it over 4, 8, and 12 weeks. It drives the Training ideas list on Today."
             )),
             GuideSection(content: .tip(
                 icon: "tag.fill",

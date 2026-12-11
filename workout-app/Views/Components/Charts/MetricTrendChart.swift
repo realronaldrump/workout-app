@@ -18,6 +18,7 @@ struct MetricTrendChart: View {
     @Binding var selectedDate: Date?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var revealProgress: CGFloat = 0
 
     private let render: MetricChartRenderModel
@@ -49,7 +50,7 @@ struct MetricTrendChart: View {
         let model = render
 
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            readout(model: model)
+            readout
 
             chart(model: model)
                 .frame(height: height)
@@ -62,69 +63,89 @@ struct MetricTrendChart: View {
                     }
                 }
 
-            legend(model: model)
+            legend
+        }
+        .onChange(of: selectedPoint?.date) { oldValue, newValue in
+            if oldValue != nil && newValue != nil { Haptics.selection() }
         }
         .onAppear {
             guard revealProgress == 0 else { return }
             if reduceMotion {
                 revealProgress = 1
             } else {
-                withAnimation(.easeOut(duration: 0.7)) { revealProgress = 1 }
+                withAnimation(.easeOut(duration: 0.45)) { revealProgress = 1 }
             }
         }
     }
 
     // MARK: - Readout
 
-    @ViewBuilder
-    private func readout(model: MetricChartRenderModel) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
-            if let point = selectedPoint {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(point.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(Theme.Colors.textTertiary)
-                    HStack(alignment: .lastTextBaseline, spacing: Theme.Spacing.sm) {
-                        Text(metric.formatWithUnit(point.value))
-                            .font(Theme.Typography.title3)
-                            .foregroundStyle(Theme.Colors.textPrimary)
-                            .contentTransition(.numericText())
-                        if let comparison = comparisonText(for: point, model: model) {
-                            Text(comparison)
-                                .font(Theme.Typography.caption)
-                                .foregroundStyle(Theme.Colors.textSecondary)
-                        }
-                    }
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(domainLabel)
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(Theme.Colors.textTertiary)
-                    if let range = analysis.typicalRange {
-                        Text("Typical \(metric.formatDisplay(range.lowerBound))–\(metric.formatWithUnit(range.upperBound))")
-                            .font(Theme.Typography.footnoteStrong)
-                            .foregroundStyle(Theme.Colors.textSecondary)
-                    }
+    private var readout: some View {
+        let point = selectedPoint
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: Theme.Spacing.sm))
+
+        return layout {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(point?.date.formatted(date: .abbreviated, time: .omitted) ?? domainLabel)
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                if let point {
+                    Text(metric.formatWithUnit(point.value))
+                        .contentTransition(.numericText())
+                } else if let range = analysis.typicalRange {
+                    Text("Typical \(metric.formatDisplay(range.lowerBound))–\(metric.formatWithUnit(range.upperBound))")
+                } else {
+                    Text("Tap a reading to inspect it")
                 }
             }
+            .font(Theme.Typography.calloutStrong)
+            .foregroundStyle(Theme.Colors.textPrimary)
+            .layoutPriority(1)
 
-            Spacer(minLength: 0)
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            if let point {
+                HStack(spacing: 2) {
+                    if let comparison = comparisonText(for: point) {
+                        Text(comparison)
+                            .font(Theme.Typography.caption)
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .multilineTextAlignment(.trailing)
+                    }
+                    Button {
+                        selectedDate = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(Theme.Iconography.title3)
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .frame(width: Theme.Layout.minimumTapTarget, height: Theme.Layout.minimumTapTarget)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(AppInteractionButtonStyle())
+                    .accessibilityLabel("Clear reading")
+                }
+            }
         }
-        // Reserve the taller of the two states so scrubbing never shifts the chart.
-        .frame(minHeight: 44, alignment: .topLeading)
-        .animation(reduceMotion ? nil : Theme.Animation.quick, value: selectedPoint?.date)
+        .frame(minHeight: Theme.Layout.minimumTapTarget, alignment: .leading)
+        .padding(.leading, Theme.Spacing.sm)
+        .padding(.vertical, Theme.Spacing.xs)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(metric.accentColor.opacity(0.07), in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
     }
 
     private var domainLabel: String {
+        if !Calendar.current.isDate(domain.lowerBound, equalTo: domain.upperBound, toGranularity: .year) {
+            return "\(domain.lowerBound.formatted(date: .abbreviated, time: .omitted)) – \(domain.upperBound.formatted(date: .abbreviated, time: .omitted))"
+        }
         let start = domain.lowerBound.formatted(.dateTime.month(.abbreviated).day())
         let end = domain.upperBound.formatted(.dateTime.month(.abbreviated).day())
         return "\(start) – \(end)"
     }
 
-    private func comparisonText(for point: MetricChartRenderModel.Point, model: MetricChartRenderModel) -> String? {
+    private func comparisonText(for point: MetricChartRenderModel.Point) -> String? {
+        if point.isPartial { return "So far today" }
         guard let median = analysis.median, median != 0 else { return nil }
-        if point.isPartial { return "so far today" }
         let change = (point.value - median) / abs(median) * 100
         guard abs(change) >= 1 else { return "at median" }
         let direction = change > 0 ? "above" : "below"
@@ -170,7 +191,7 @@ struct MetricTrendChart: View {
                 ribbonMarks(model: model)
             }
 
-            if showsBestDayMarker, let best = model.bestPoint, model.points.count >= 7 {
+            if showsBestDayMarker, let best = model.bestPoint, model.points.count >= 7, selectedPoint == nil {
                 PointMark(
                     x: .value("Date", best.date, unit: .day),
                     y: .value("Value", best.value)
@@ -187,7 +208,7 @@ struct MetricTrendChart: View {
                     // either edge of the range.
                     overflowResolution: .init(x: .fit(to: .chart), y: .disabled)
                 ) {
-                    Text("best")
+                    Text(metric.polarity == .neutral ? "High" : "Best")
                         .font(Theme.Typography.microLabel)
                         .foregroundStyle(Theme.Colors.gold)
                 }
@@ -195,31 +216,38 @@ struct MetricTrendChart: View {
 
             if let point = selectedPoint {
                 RuleMark(x: .value("Selected", point.date, unit: .day))
-                    .foregroundStyle(Theme.Colors.textPrimary.opacity(0.28))
-                    .lineStyle(StrokeStyle(lineWidth: 1))
+                    .foregroundStyle(metric.accentColor.opacity(0.65))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
 
                 PointMark(
                     x: .value("Selected", point.date, unit: .day),
                     y: .value("Value", point.value)
                 )
-                .foregroundStyle(metric.accentColor)
-                .symbolSize(90)
+                .symbol { ChartFocusMarker(tint: metric.accentColor) }
             }
         }
-        .chartXScale(domain: domain)
+        .chartXScale(domain: model.plotDomain, range: .plotDimension(padding: 6))
         .chartYScale(domain: model.yDomain)
         .chartXSelection(value: $selectedDate)
         .chartXAxis {
-            AxisMarks(preset: .aligned, values: .automatic(desiredCount: 4)) { _ in
-                AxisValueLabel(format: .dateTime.month(.abbreviated).day())
-                    .font(Theme.Typography.caption2)
-                    .foregroundStyle(Theme.Colors.textTertiary)
+            AxisMarks(preset: .aligned, values: .automatic(desiredCount: dynamicTypeSize.isAccessibilitySize ? 2 : 4)) { value in
+                AxisValueLabel {
+                    if let date = value.as(Date.self) {
+                        if domain.upperBound.timeIntervalSince(domain.lowerBound) > 330 * 86_400 {
+                            Text(date.formatted(.dateTime.month(.abbreviated).year(.twoDigits)))
+                        } else {
+                            Text(date.formatted(.dateTime.month(.abbreviated).day()))
+                        }
+                    }
+                }
+                .font(Theme.Typography.caption2)
+                .foregroundStyle(Theme.Colors.textTertiary)
             }
         }
         .chartYAxis {
             AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in
-                AxisGridLine()
-                    .foregroundStyle(Theme.Colors.border.opacity(0.3))
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.75, dash: [3, 4]))
+                    .foregroundStyle(Theme.Colors.border)
                 AxisValueLabel {
                     if let number = value.as(Double.self) {
                         Text(metric.formatDisplay(number))
@@ -255,26 +283,25 @@ struct MetricTrendChart: View {
     private func ribbonMarks(model: MetricChartRenderModel) -> some ChartContent {
         ForEach(model.points) { point in
             AreaMark(
-                x: .value("Date", point.date),
+                x: .value("Date", point.date, unit: .day),
                 yStart: .value("Floor", model.yDomain.lowerBound),
                 yEnd: .value("Value", point.value)
             )
             .foregroundStyle(
-                LinearGradient(
-                    colors: [metric.accentColor.opacity(0.12), metric.accentColor.opacity(0.12)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+                chartAreaGradient(metric.accentColor)
             )
             .interpolationMethod(.monotone)
         }
 
         ForEach(model.points) { point in
             LineMark(
-                x: .value("Date", point.date),
+                x: .value("Date", point.date, unit: .day),
                 y: .value("Value", point.value)
             )
-            .foregroundStyle(metric.accentGradient)
+            .foregroundStyle(LinearGradient(
+                colors: [metric.accentColorSecondary, metric.accentColor],
+                startPoint: .leading, endPoint: .trailing
+            ))
             .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
             .interpolationMethod(.monotone)
         }
@@ -283,7 +310,7 @@ struct MetricTrendChart: View {
         // "you are here" anchor that a bare line never has.
         if let latest = model.points.last {
             PointMark(
-                x: .value("Date", latest.date),
+                x: .value("Date", latest.date, unit: .day),
                 y: .value("Value", latest.value)
             )
             .foregroundStyle(metric.accentColor)
@@ -294,7 +321,10 @@ struct MetricTrendChart: View {
     private func barStyle(for point: MetricChartRenderModel.Point) -> AnyShapeStyle {
         switch point.band {
         case .above:
-            return AnyShapeStyle(metric.accentGradient)
+            return AnyShapeStyle(LinearGradient(
+                colors: [metric.accentColor, metric.accentColor.opacity(0.78)],
+                startPoint: .top, endPoint: .bottom
+            ))
         case .typical:
             return AnyShapeStyle(metric.accentColor.opacity(0.62))
         case .below:
@@ -305,13 +335,15 @@ struct MetricTrendChart: View {
     // MARK: - Legend
 
     @ViewBuilder
-    private func legend(model: MetricChartRenderModel) -> some View {
+    private var legend: some View {
         if analysis.suggestedChartForm == .bars, analysis.typicalRange != nil {
-            HStack(spacing: Theme.Spacing.md) {
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
+                : AnyLayout(HStackLayout(spacing: Theme.Spacing.md))
+            layout {
                 legendSwatch(color: metric.accentColor.opacity(0.3), label: "Below typical")
                 legendSwatch(color: metric.accentColor.opacity(0.62), label: "Typical")
                 legendSwatch(color: metric.accentColor, label: "Above")
-                Spacer(minLength: 0)
             }
             .font(Theme.Typography.caption2)
             .foregroundStyle(Theme.Colors.textTertiary)
@@ -344,7 +376,7 @@ struct MetricTrendChart: View {
     }
 
     private func adjustSelection(_ direction: AccessibilityAdjustmentDirection) {
-        let points = render.points
+        let points = render.readings
         guard !points.isEmpty else { return }
         let currentIndex = selectedPoint.flatMap { selected in
             points.firstIndex(where: { $0.id == selected.id })
@@ -383,7 +415,10 @@ struct MetricChartRenderModel {
         var id: Date { date }
     }
 
+    /// Touch and VoiceOver inspect every reading, even when rendering is decimated.
+    let readings: [Point]
     let points: [Point]
+    let plotDomain: ClosedRange<Date>
     let weekendPoints: [Point]
     let yDomain: ClosedRange<Double>
     let bestPoint: Point?
@@ -397,16 +432,12 @@ struct MetricChartRenderModel {
         let band = analysis.typicalRange
         let partialDate = analysis.isTodayPartial ? analysis.todaySample?.date : nil
 
-        // Charts stay responsive by capping drawn marks; statistics still use the
-        // complete series, so nothing in the numbers depends on this.
-        var source = MetricChartRenderModel.limited(analysis.samples, to: 180)
-        if let best = analysis.bestDay,
-           !source.contains(where: { calendar.isDate($0.date, inSameDayAs: best.date) }) {
-            source.append(best)
-            source.sort { $0.date < $1.date }
-        }
+        // Day-binned marks occupy a whole day. Include the final day in the plot,
+        // even when the supplied range is a single midnight.
+        let end = calendar.date(byAdding: .day, value: 1, to: domain.upperBound) ?? domain.upperBound
+        plotDomain = domain.lowerBound...end
 
-        let builtPoints: [Point] = source.map { sample in
+        let allPoints: [Point] = analysis.samples.map { sample in
             let classification: Band
             if let band {
                 if sample.value > band.upperBound {
@@ -429,6 +460,13 @@ struct MetricChartRenderModel {
             )
         }
 
+        readings = allPoints
+        var builtPoints = HealthChartPointSampler.sampled(allPoints, limit: 180, value: \.value)
+        if let best = analysis.bestDay, !builtPoints.contains(where: { $0.date == best.date }),
+           let point = allPoints.first(where: { $0.date == best.date }) {
+            builtPoints.append(point)
+            builtPoints.sort { $0.date < $1.date }
+        }
         points = builtPoints
         weekendPoints = builtPoints.filter(\.isWeekend)
         // Past roughly two months the weekend wash turns into visual noise.
@@ -448,6 +486,8 @@ struct MetricChartRenderModel {
     }
 
     func closestPoint(to date: Date) -> Point? {
+        let points = readings
+        let date = Calendar.current.startOfDay(for: date)
         guard !points.isEmpty else { return nil }
         var lower = 0
         var upper = points.count
@@ -460,26 +500,6 @@ struct MetricChartRenderModel {
         let before = points[lower - 1]
         let after = points[lower]
         return date.timeIntervalSince(before.date) <= after.date.timeIntervalSince(date) ? before : after
-    }
-
-    private static func limited(_ samples: [MetricDaySample], to limit: Int) -> [MetricDaySample] {
-        guard samples.count > limit else { return samples }
-        let stride = Int(ceil(Double(samples.count) / Double(limit)))
-        var reduced: [MetricDaySample] = []
-        reduced.reserveCapacity(limit + 1)
-        var index = 0
-        while index < samples.count {
-            // Keep the loudest day in each bucket so peaks survive downsampling.
-            let end = min(index + stride, samples.count)
-            if let peak = samples[index..<end].max(by: { $0.value < $1.value }) {
-                reduced.append(peak)
-            }
-            index = end
-        }
-        if let last = samples.last, reduced.last?.date != last.date {
-            reduced.append(last)
-        }
-        return reduced
     }
 
     private static func makeYDomain(

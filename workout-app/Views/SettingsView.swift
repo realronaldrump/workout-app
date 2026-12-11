@@ -3,7 +3,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(\.openURL) private var openURL
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var dataManager: WorkoutDataManager
     @ObservedObject var iCloudManager: iCloudDocumentManager
     @Binding var selectedTab: AppTab
@@ -34,32 +34,52 @@ struct SettingsView: View {
         ZStack {
             AdaptiveBackground()
 
-            ScrollView {
-                // Settings has a small, bounded row count. Keeping navigation rows
-                // mounted avoids lazy-layout churn when a pushed Health screen changes
-                // authorization and inserts/removes rows on this offscreen page.
-                VStack(alignment: .leading, spacing: Theme.Spacing.section) {
-                    trainingSection
-                    healthSection
-                    dataSection
-                    appSection
-                    removalSection
+            ScrollViewReader { scroll in
+                ScrollView {
+                    // Settings has a small, bounded row count. Keeping navigation rows
+                    // mounted avoids lazy-layout churn when a pushed Health screen changes
+                    // authorization and inserts/removes rows on this offscreen page.
+                    VStack(alignment: .leading, spacing: Theme.Spacing.section) {
+                        trainingSection.id(SettingsArea.training)
+                        healthSection.id(SettingsArea.health)
+                        dataSection.id(SettingsArea.data)
+                        appSection.id(SettingsArea.app)
+                        removalSection.id(SettingsArea.removal)
 
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                        Text("Davis's Big Beautiful Workout App")
-                            .font(Theme.Typography.title3)
-                            .foregroundStyle(Theme.Colors.textPrimary)
-                        Text(appVersionDisplay)
-                            .font(Theme.Typography.caption)
-                            .foregroundStyle(Theme.Colors.textSecondary)
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                            Text("Davis's Big Beautiful Workout App")
+                                .font(Theme.Typography.title3)
+                                .foregroundStyle(Theme.Colors.textPrimary)
+                            Text(appVersionDisplay)
+                                .font(Theme.Typography.caption)
+                                .foregroundStyle(Theme.Colors.textSecondary)
+                        }
+                    }
+                    .padding(.horizontal, Theme.Layout.screenGutter)
+                    .padding(.top, Theme.Spacing.lg)
+                    .padding(.bottom, Theme.Spacing.xxl)
+                    .contentColumn()
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .toolbar {
+                    AppToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            ForEach(SettingsArea.allCases, id: \.self) { area in
+                                Button {
+                                    withAnimation(reduceMotion ? nil : Theme.Animation.smooth) {
+                                        scroll.scrollTo(area, anchor: .top)
+                                    }
+                                } label: {
+                                    Label(area.rawValue, systemImage: area.icon)
+                                }
+                            }
+                        } label: {
+                            Label("Jump to section", systemImage: "list.bullet")
+                        }
+                        .accessibilityLabel("Jump to settings section")
                     }
                 }
-                .padding(.horizontal, Theme.Layout.screenGutter)
-                .padding(.top, Theme.Spacing.lg)
-                .padding(.bottom, Theme.Spacing.xxl)
-                .contentColumn()
             }
-            .scrollDismissesKeyboard(.interactively)
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.large)
@@ -113,11 +133,10 @@ struct SettingsView: View {
         .analyticsScreen("Settings")
     }
 
-
     // MARK: - Sections
 
     private var trainingSection: some View {
-        SettingsGroup(title: "Training") {
+        SettingsGroup(area: .training) {
             SettingsPickerRow(
                 title: "Weekly goal",
                 subtitle: "Workouts to aim for each week",
@@ -185,7 +204,7 @@ struct SettingsView: View {
     }
 
     private var healthSection: some View {
-        SettingsGroup(title: "Apple Health") {
+        SettingsGroup(area: .health) {
             Button {
                 if healthManager.authorizationStatus == .authorized {
                     selectedTab = .health
@@ -196,7 +215,6 @@ struct SettingsView: View {
                 SettingsLinkRow(
                     title: "Apple Health",
                     subtitle: healthManager.authorizationStatus == .authorized ? "Connected" : "Not connected",
-                    value: healthManager.authorizationStatus == .authorized ? "On" : "Off",
                     showsRule: false
                 )
             }
@@ -231,7 +249,7 @@ struct SettingsView: View {
     }
 
     private var dataSection: some View {
-        SettingsGroup(title: "Data") {
+        SettingsGroup(area: .data) {
             Button {
                 showingImportWizard = true
             } label: {
@@ -252,7 +270,7 @@ struct SettingsView: View {
     }
 
     private var appSection: some View {
-        SettingsGroup(title: "App") {
+        SettingsGroup(area: .app) {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 Text("Appearance")
                     .font(Theme.Typography.headline)
@@ -272,7 +290,7 @@ struct SettingsView: View {
     }
 
     private var removalSection: some View {
-        SettingsGroup(title: "Remove data") {
+        SettingsGroup(area: .removal) {
             Button {
                 dataClearSheet = DataClearSheetRoute()
             } label: {
@@ -381,11 +399,12 @@ struct SettingsView: View {
             return "Sync history and manage cached data"
         }
 
+        let counts = "\(SharedFormatters.count(dailyCount, "day")) and \(SharedFormatters.count(workoutCount, "workout"))"
         if let earliest = healthManager.dailyHealthStore.keys.min() {
-            return "\(SharedFormatters.count(dailyCount, "day")) and \(SharedFormatters.count(workoutCount, "workout")) since \(SettingsDateFormatters.mediumDate.string(from: earliest))"
+            return "\(counts) since \(SettingsDateFormatters.mediumDate.string(from: earliest))"
         }
 
-        return "\(SharedFormatters.count(dailyCount, "day")) and \(SharedFormatters.count(workoutCount, "workout")) saved"
+        return "\(counts) saved"
     }
 
     private var healthPermissionsSubtitle: String {
@@ -409,17 +428,42 @@ struct SettingsView: View {
     }
 }
 
-/// A titled group of settings rows.
+private enum SettingsArea: String, CaseIterable {
+    case training = "Training"
+    case health = "Apple Health"
+    case data = "Data"
+    case app = "App"
+    case removal = "Remove data"
+
+    var icon: String {
+        switch self {
+        case .training: "dumbbell"
+        case .health: "heart"
+        case .data: "tray.2"
+        case .app: "circle.lefthalf.filled"
+        case .removal: "trash"
+        }
+    }
+}
+
 private struct SettingsGroup<Content: View>: View {
-    let title: String
+    let area: SettingsArea
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            SectionHeading(title: title)
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            HStack(spacing: Theme.Spacing.sm) {
+                Image(systemName: area.icon)
+                    .font(Theme.Iconography.title3Strong)
+                    .foregroundStyle(area == .removal ? Theme.Colors.error : Theme.Colors.accent)
+                    .accessibilityHidden(true)
+                SectionHeading(title: area.rawValue)
+            }
             VStack(spacing: 0) {
                 content()
             }
+            .padding(.horizontal, Theme.Spacing.md)
+            .softCard()
         }
     }
 }
@@ -461,14 +505,14 @@ private struct SettingsPickerRow<Control: View>: View {
                         .font(Theme.Typography.microLabel)
                         .accessibilityHidden(true)
                 }
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .padding(.horizontal, Theme.Spacing.md)
+                .foregroundStyle(Theme.Colors.accent)
+                .padding(.horizontal, Theme.Spacing.sm)
                 .frame(minHeight: 36)
-                .background(Capsule(style: .continuous).fill(Theme.Colors.panelStrong))
+                .background(Theme.Colors.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium))
                 .frame(minHeight: Theme.Layout.minimumTapTarget)
                 .contentShape(.rect)
             }
-            .fixedSize(horizontal: true, vertical: false)
+            .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: true)
             .accessibilityLabel(title)
             .accessibilityValue(value)
         }
@@ -502,7 +546,6 @@ private struct SettingsToggleRow: View {
 private struct SettingsLinkRow: View {
     let title: String
     let subtitle: String
-    var value: String?
     var showsRule = true
 
     var body: some View {
@@ -518,12 +561,6 @@ private struct SettingsLinkRow: View {
             }
 
             Spacer(minLength: Theme.Spacing.sm)
-
-            if let value {
-                Text(value)
-                    .font(Theme.Typography.subheadlineStrong)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-            }
 
             Image(systemName: "chevron.right")
                 .font(Theme.Typography.captionBold)

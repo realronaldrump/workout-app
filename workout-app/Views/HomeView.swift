@@ -1,6 +1,6 @@
 import Combine
 import SwiftUI
-// swiftlint:disable type_body_length file_length
+// swiftlint:disable type_body_length
 
 struct HomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -19,7 +19,8 @@ struct HomeView: View {
     @StateObject private var recoveryCoverageEngine = RecoveryCoverageEngine()
     @AppStorage("weightIncrement") private var weightIncrement: Double = 2.5
     @AppStorage("sessionsPerWeekGoal") private var sessionsPerWeekGoal: Int = 4
-    @AppStorage("profileName") private var profileName = ""
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     @State private var showingImportWizard = false
     @State private var showingQuickStart = false
@@ -70,7 +71,7 @@ struct HomeView: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     if isAwaitingInitialHistory || (dataManager.isLoading && dataManager.workouts.isEmpty) {
-                        TodayLoadingHero(weeklyGoal: min(max(sessionsPerWeekGoal, 1), 14))
+                        TodayLoadingHero()
                     } else if let error = dataManager.error, dataManager.workouts.isEmpty {
                         ErrorCard(message: error) {
                             Task {
@@ -84,11 +85,6 @@ struct HomeView: View {
                         emptySection
                     } else {
                         heroSection
-
-                        if shouldShowUntaggedBanner {
-                            untaggedExercisesBanner
-                                .padding(.top, Theme.Spacing.section)
-                        }
 
                         // Recovery signals and the muscle groups that are due.
                         PreWorkoutBriefingCard(
@@ -106,24 +102,24 @@ struct HomeView: View {
                         )
                         .padding(.top, Theme.Spacing.section)
 
+                        if !cachedHomeHighlights.isEmpty {
+                            HighlightsSectionView(items: cachedHomeHighlights)
+                                .padding(.top, Theme.Spacing.section)
+                        }
+
                         weekSection
                             .padding(.top, Theme.Spacing.section)
-
-                        // Today surfaces one result worth noticing. Deeper analysis stays
-                        // one tap away instead of turning the home screen into a report.
-                        if !cachedHomeHighlights.isEmpty {
-                            HighlightsSectionView(
-                                title: "Latest result",
-                                items: Array(cachedHomeHighlights.prefix(1))
-                            )
-                            .padding(.top, Theme.Spacing.section)
-                        }
 
                         recentWorkoutsSection
                             .padding(.top, Theme.Spacing.section)
 
                         exploreSection
                             .padding(.top, Theme.Spacing.section)
+
+                        if shouldShowUntaggedBanner {
+                            untaggedExercisesBanner
+                                .padding(.top, Theme.Spacing.section)
+                        }
                     }
                 }
                 .padding(.horizontal, Theme.Layout.screenGutter)
@@ -137,6 +133,21 @@ struct HomeView: View {
         .navigationSubtitle(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()))
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
+            if !dataManager.workouts.isEmpty {
+                AppToolbarItem(placement: .topBarLeading) {
+                    NavigationLink {
+                        ExerciseListView(dataManager: dataManager)
+                    } label: {
+                        Label("Exercises", systemImage: "list.bullet")
+                            .font(Theme.Typography.subheadlineBold)
+                            .foregroundStyle(Theme.Colors.accent)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(.rect)
+                    }
+                    .accessibilityLabel("Exercises")
+                    .accessibilityIdentifier("today-exercise-directory")
+                }
+            }
             AppToolbarItem(placement: .topBarTrailing) {
                 healthStatusButton
             }
@@ -222,6 +233,12 @@ struct HomeView: View {
             rebuildHomeHighlights()
             await refreshRecoveryCoverage()
         }
+        .onChange(of: scenePhase) { _, next in
+            if next == .active { refreshHomeDerivedState() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            refreshHomeDerivedState()
+        }
         .onChange(of: dataManager.hasLoadedImportedHistory) { _, _ in
             scheduleHomeDerivedStateRefresh(debounceNs: 0)
         }
@@ -286,37 +303,44 @@ struct HomeView: View {
 
     private var untaggedExercisesBanner: some View {
         let count = untaggedExerciseNames.count
-        return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
-                Text("\(count)")
-                    .font(Theme.Typography.title3)
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                Text(
-                    count == 1
-                        ? "exercise has no muscle roles yet, so it doesn't yet count toward muscle recency."
-                        : "exercises have no muscle roles yet, so they don't yet count toward muscle recency."
-                )
-                    .font(Theme.Typography.subheadline)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HStack(spacing: Theme.Spacing.sm) {
-                AppPillButton(title: "Tag exercises", variant: .accent) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
+            : AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
+        return VStack(alignment: .leading, spacing: 0) {
+            Text("\(SharedFormatters.count(count, "exercise")) without muscle tags")
+                .font(Theme.Typography.headline)
+                .foregroundStyle(Theme.Colors.textPrimary)
+            Text("Add muscle roles to include these exercises in Training ideas.")
+                .font(Theme.Typography.subheadline)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, Theme.Spacing.xs)
+            layout {
+                Button {
                     Haptics.selection()
                     showingTagging = true
+                } label: {
+                    TextLinkLabel(title: "Tag exercises")
                 }
-                .accessibilityLabel("Tag exercises with muscle roles")
+                .buttonStyle(AppInteractionButtonStyle())
 
-                AppPillButton(title: "Not now", variant: .subtle) {
+                if !typeSize.isAccessibilitySize { Spacer() }
+
+                Button {
                     withAnimation(reduceMotion ? nil : Theme.Animation.spring) {
                         dismissedUntaggedCount = count
                     }
+                } label: {
+                    Text("Not now")
+                        .font(Theme.Typography.subheadlineStrong)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .frame(minHeight: Theme.Layout.minimumTapTarget)
                 }
+                .buttonStyle(AppInteractionButtonStyle())
                 .accessibilityLabel("Dismiss tagging reminder")
             }
         }
-        .padding(Theme.Spacing.lg)
+        .padding(Theme.Spacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .softCard()
         .transition(.opacity)
@@ -326,10 +350,11 @@ struct HomeView: View {
 
     private var heroSection: some View {
         TodayHero(
-            sessionsThisWeek: currentWeekBucket?.stats.totalWorkouts ?? 0,
             weeklyGoal: min(max(sessionsPerWeekGoal, 1), 14),
             streakWeeks: cachedCurrentWeekStreak,
-            plates: currentWeekPlates,
+            weekStart: currentWeekBucket?.weekStart ?? SharedFormatters.startOfWeekSunday(for: .now),
+            workouts: currentWeekBucket?.workouts ?? [],
+            isBreak: currentWeekBucket?.isSavedBreakWeek ?? false,
             activeSession: sessionManager.activeSession,
             lastWorkout: dataManager.workouts.first,
             onPrimaryAction: {
@@ -343,6 +368,7 @@ struct HomeView: View {
             onRepeatLast: { workout in
                 repeatWorkout(workout)
             },
+            onOpenWorkout: { selectedWorkout = $0 },
             onOpenWeek: {
                 Haptics.selection()
                 showingConsistencyDetail = true
@@ -351,36 +377,28 @@ struct HomeView: View {
     }
 
     private var emptySection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-            HomeEmptyState(weeklyGoal: min(max(sessionsPerWeekGoal, 1), 14))
-
-            VStack(spacing: Theme.Spacing.sm) {
-                AppPrimaryButton(title: "Start workout") {
-                    Haptics.selection()
-                    startQuickSession(exercise: nil)
-                }
-
-                // New users are the ones who need a path in; returning users
-                // still have import in Settings.
+        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+            heroSection
+            if sessionManager.activeSession == nil {
                 Button {
                     Haptics.selection()
                     showingImportWizard = true
                 } label: {
-                    Text("Import history from Strong")
+                    Label("Import history from Strong", systemImage: "square.and.arrow.down")
                         .font(Theme.Typography.headline)
                         .frame(maxWidth: .infinity, minHeight: 52)
                 }
                 .buttonStyle(BrandSecondaryButtonStyle())
+
+                Text("Your first workout will appear here. Tap a training day to revisit it.")
+                    .font(Theme.Typography.body)
+                    .foregroundStyle(Theme.Colors.textSecondary)
             }
         }
     }
 
     private var currentWeekBucket: HomeWeekBucket? {
         cachedWeekBuckets.first { $0.isCurrentWeek }
-    }
-
-    private var currentWeekPlates: [LoadedPlate] {
-        cachedRackWeeks.last?.plates ?? []
     }
 
     // MARK: - Week
@@ -391,7 +409,7 @@ struct HomeView: View {
         return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             SectionHeading(
                 title: bucket?.title ?? selectedStart.map(Self.weekTitle(for:)) ?? "This week",
-                subtitle: bucket.map { "\($0.rangeLabel), \($0.statusLabel.lowercased())" }
+                subtitle: bucket.map { "\($0.rangeLabel) · \($0.statusLabel)" } ?? "No sessions"
             ) {
                 Button {
                     Haptics.selection()
@@ -423,23 +441,43 @@ struct HomeView: View {
         }
     }
 
-    private static func weekTitle(for weekStart: Date) -> String {
+    nonisolated private static func weekTitle(for weekStart: Date) -> String {
         "Week of \(weekStart.formatted(Date.FormatStyle().month(.abbreviated).day()))"
     }
 
     // MARK: - Recent Workouts
 
     private var recentWorkoutsSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            SectionHeading(title: "Recent") {
-                NavigationLink(destination: WorkoutHistoryView(workouts: dataManager.workouts, showsBackButton: true)) {
-                    TextLinkLabel(title: "All history")
+        let isPast = selectedWeekBucketStart != nil && selectedWeekBucketStart != currentWeekBucket?.weekStart
+        let workouts = isPast ? (selectedWeekBucket?.workouts ?? []) : Array(dataManager.workouts.prefix(3))
+        return VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            SectionHeading(title: isPast ? "Selected week" : "Recent") {
+                if isPast {
+                    Button {
+                        withAnimation(reduceMotion ? nil : Theme.Animation.smooth) {
+                            selectedWeekBucketStart = currentWeekBucket?.weekStart
+                        }
+                    } label: {
+                        TextLinkLabel(title: "Back to today", showsChevron: false)
+                    }
+                    .accessibilityIdentifier("today-reset-week")
+                    .buttonStyle(AppInteractionButtonStyle())
+                } else {
+                    NavigationLink(destination: WorkoutHistoryView(workouts: dataManager.workouts, showsBackButton: true)) {
+                        TextLinkLabel(title: "All history")
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
 
             VStack(spacing: 0) {
-                ForEach(Array(dataManager.workouts.prefix(3).enumerated()), id: \.element.id) { index, workout in
+                if workouts.isEmpty {
+                    Text(selectedWeekBucket?.isSavedBreakWeek == true ? "Planned break" : "No workouts recorded this week.")
+                        .font(Theme.Typography.subheadline)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .ledgerRow(showsRule: false)
+                }
+                ForEach(Array(workouts.enumerated()), id: \.element.id) { index, workout in
                     HomeWorkoutRow(
                         workout: workout,
                         exerciseCount: cachedExerciseCounts[workout.id] ?? workout.exercises.count,
@@ -450,6 +488,8 @@ struct HomeView: View {
                     )
                 }
             }
+            .padding(.horizontal, Theme.Spacing.md)
+            .softCard()
         }
     }
 
@@ -467,7 +507,7 @@ struct HomeView: View {
                         gymProfilesManager: gymProfilesManager
                     )
                 } label: {
-                    ExploreRow(title: "Performance", subtitle: "Strength and volume trends", showsRule: false)
+                    ExploreRow(icon: "chart.xyaxis.line", title: "Performance", subtitle: "Strength and volume trends", showsRule: false)
                 }
                 .buttonStyle(PressableCardButtonStyle())
                 .accessibilityIdentifier("explore-performance")
@@ -475,7 +515,7 @@ struct HomeView: View {
                 NavigationLink {
                     ExerciseListView(dataManager: dataManager)
                 } label: {
-                    ExploreRow(title: "Exercises", subtitle: "Every lift, its records and history")
+                    ExploreRow(icon: "dumbbell.fill", title: "Exercises", subtitle: "Every lift, its records and history")
                 }
                 .buttonStyle(PressableCardButtonStyle())
                 .accessibilityIdentifier("explore-exercises")
@@ -483,7 +523,7 @@ struct HomeView: View {
                 Button {
                     showingConsistencyDetail = true
                 } label: {
-                    ExploreRow(title: "Consistency", subtitle: "Weekly goals and streaks")
+                    ExploreRow(icon: "calendar", title: "Consistency", subtitle: "Weekly goals and streaks")
                 }
                 .buttonStyle(PressableCardButtonStyle())
                 .accessibilityIdentifier("explore-consistency")
@@ -491,14 +531,14 @@ struct HomeView: View {
                 NavigationLink {
                     MuscleRecencyView(dataManager: dataManager)
                 } label: {
-                    ExploreRow(title: "Muscles", subtitle: "When each group was last trained")
+                    ExploreRow(icon: "figure.strengthtraining.traditional", title: "Muscles", subtitle: "When each group was last trained")
                 }
                 .buttonStyle(PressableCardButtonStyle())
 
                 NavigationLink {
                     RecoveryCoverageDetailView(engine: recoveryCoverageEngine)
                 } label: {
-                    ExploreRow(title: "Recovery", subtitle: "Sleep, heart rate, and muscle coverage")
+                    ExploreRow(icon: "heart.text.square", title: "Recovery", subtitle: "Sleep, heart rate, and muscle coverage")
                 }
                 .buttonStyle(PressableCardButtonStyle())
                 .accessibilityIdentifier("explore-signals")
@@ -506,10 +546,12 @@ struct HomeView: View {
                 NavigationLink {
                     WorkoutVariantReviewView()
                 } label: {
-                    ExploreRow(title: "Variants", subtitle: "How repeat workouts have changed")
+                    ExploreRow(icon: "arrow.triangle.branch", title: "Variants", subtitle: "How repeat workouts have changed")
                 }
                 .buttonStyle(PressableCardButtonStyle())
             }
+            .padding(.horizontal, Theme.Spacing.md)
+            .softCard()
         }
     }
 
@@ -678,6 +720,10 @@ struct HomeView: View {
             resolver: resolver
         )
 
+        if selectedWeekBucketStart == cachedWeekBuckets.first?.weekStart {
+            // Follow the new week automatically unless a past week was explicitly picked.
+            selectedWeekBucketStart = weekBuckets.first?.weekStart
+        }
         cachedWeekBuckets = weekBuckets
         cachedExerciseCounts = weekBuckets.reduce(into: [:]) { result, bucket in
             result.merge(bucket.exerciseCounts) { current, _ in current }
@@ -818,14 +864,14 @@ struct HomeView: View {
             ]
         }
 
-        let boundsStart = calendar.startOfDay(for: earliestWorkout.date)
+        let boundsStart = min(calendar.startOfDay(for: earliestWorkout.date), boundsEnd)
         let breakDays = IntentionalBreaksAnalytics.breakDaySet(
             from: intentionalBreakRanges,
             excluding: workoutDays,
             within: boundsStart...boundsEnd,
             calendar: calendar
         )
-        let earliestWeekStart = SharedFormatters.startOfWeekSunday(for: earliestWorkout.date)
+        let earliestWeekStart = SharedFormatters.startOfWeekSunday(for: boundsStart)
         var buckets: [HomeWeekBucket] = []
         var cursor = currentWeekStart
 
@@ -894,7 +940,7 @@ struct HomeView: View {
         }
         let earliestWeekStart = SharedFormatters.startOfWeekSunday(for: earliest.date)
         let windowStart = calendar.date(byAdding: .weekOfYear, value: -25, to: currentWeekStart) ?? currentWeekStart
-        let firstWeek = max(earliestWeekStart, windowStart)
+        let firstWeek = min(currentWeekStart, max(earliestWeekStart, windowStart))
 
         let recentWorkouts = workouts.filter { $0.date >= firstWeek }
         var categories: [UUID: PlateCategory] = [:]
@@ -933,4 +979,4 @@ struct HomeView: View {
 
 }
 
-// swiftlint:enable type_body_length file_length
+// swiftlint:enable type_body_length

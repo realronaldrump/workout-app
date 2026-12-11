@@ -7,6 +7,8 @@ struct ExerciseProgressChart: View {
     let chartType: ExerciseDetailView.ChartType
     var countLabel: String?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isAppearing = false
     @State private var selectedDataPoint: ChartPoint?
     @State private var lastPRHapticDate: Date?
@@ -260,10 +262,7 @@ struct ExerciseProgressChart: View {
         return hasher.finalize()
     }
 
-    /// Training charts are drawn in ink; yellow is reserved for the record.
-    private var chartColor: Color {
-        Theme.Colors.ink
-    }
+    private var chartColor: Color { Theme.Colors.accent }
 
     /// Month names alone once the chart spans more than a couple of months, so the
     /// last label never gets clipped against the value axis.
@@ -286,15 +285,17 @@ struct ExerciseProgressChart: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let selected = selectedDataPoint {
-                selectedPointHeader(selected: selected)
+            // Keep an inspector in place while scrubbing so the plot stays under the finger.
+            if let point = selectedDataPoint ?? derived.chartData.last {
+                selectedPointHeader(selected: point)
             }
 
             chartView
+                .frame(minHeight: Theme.ChartHeight.standard)
         }
         .onAppear {
             recomputeIfNeeded()
-            withAnimation(Theme.Animation.chartAppear) {
+            withAnimation(reduceMotion ? nil : Theme.Animation.chartAppear) {
                 isAppearing = true
             }
         }
@@ -323,19 +324,20 @@ struct ExerciseProgressChart: View {
     private func selectedPointHeader(selected: ChartPoint) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(selected.date.formatted(date: .abbreviated, time: .omitted))
-                    .font(Theme.Typography.caption)
+                let date = selected.date.formatted(date: .abbreviated, time: .omitted)
+                Text(selectedDataPoint == nil ? "Latest · \(date)" : date)
+                    .font(Theme.Typography.captionStrong)
                     .foregroundColor(Theme.Colors.textTertiary)
                 Text(formatValue(selected.value))
-                    .font(Theme.Typography.title3)
+                    .font(Theme.Typography.number)
                     .foregroundColor(Theme.Colors.textPrimary)
                     .contentTransition(.numericText())
             }
 
             Spacer()
 
-            if selected.date == derived.prDate {
-                PRMarkerView(date: selected.date)
+            if selected.date == derived.prDate && !dynamicTypeSize.isAccessibilitySize {
+                PRTag()
             }
         }
         .padding(.horizontal, 4)
@@ -358,7 +360,7 @@ struct ExerciseProgressChart: View {
             plotArea.clipped()
         }
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+            AxisMarks(values: .automatic(desiredCount: dynamicTypeSize.isAccessibilitySize ? 2 : 4)) { _ in
                 AxisGridLine()
                     .foregroundStyle(Theme.Colors.border.opacity(0.35))
                 AxisValueLabel(format: xAxisDateFormat)
@@ -405,6 +407,18 @@ struct ExerciseProgressChart: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(chartLabel) trend")
         .accessibilityValue(chartAccessibilityValue)
+        .accessibilityHint("Swipe up or down to inspect sessions.")
+        .accessibilityAdjustableAction { direction in
+            let points = derived.chartData
+            guard !points.isEmpty else { return }
+            selectionClearTask?.cancel()
+            let current = selectedDataPoint.flatMap { points.firstIndex(of: $0) }
+            switch direction {
+            case .increment: selectedDataPoint = points[min((current ?? -1) + 1, points.count - 1)]
+            case .decrement: selectedDataPoint = points[max((current ?? points.count) - 1, 0)]
+            @unknown default: break
+            }
+        }
     }
 
     private func updateSelection(at location: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) {
@@ -448,6 +462,9 @@ struct ExerciseProgressChart: View {
     }
 
     private var chartAccessibilityValue: String {
+        if let selectedDataPoint {
+            return "\(selectedDataPoint.date.formatted(date: .abbreviated, time: .omitted)), \(formatValue(selectedDataPoint.value))"
+        }
         guard let first = derived.chartData.first, let last = derived.chartData.last else {
             return "No data points"
         }
@@ -468,7 +485,7 @@ struct ExerciseProgressChart: View {
         selectionClearTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             guard !Task.isCancelled else { return }
-            withAnimation {
+            withAnimation(reduceMotion ? nil : Theme.Animation.quick) {
                 selectedDataPoint = nil
             }
         }
@@ -507,7 +524,10 @@ struct ExerciseProgressChart: View {
                 yStart: .value("Baseline", derived.yDomain.lowerBound),
                 yEnd: .value(chartLabel, isAppearing ? dataPoint.value : derived.yDomain.lowerBound)
             )
-            .foregroundStyle(chartColor.opacity(0.06))
+            .foregroundStyle(LinearGradient(
+                colors: [chartColor.opacity(0.18), chartColor.opacity(0.015)],
+                startPoint: .top, endPoint: .bottom
+            ))
             .interpolationMethod(.linear)
         }
     }
@@ -586,8 +606,14 @@ struct ExerciseProgressChart: View {
     private var selectionRuleMark: some ChartContent {
         if let selected = selectedDataPoint {
             RuleMark(x: .value("Selected", selected.date))
-                .foregroundStyle(Theme.Colors.textPrimary.opacity(0.3))
-                .lineStyle(StrokeStyle(lineWidth: 1))
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            PointMark(x: .value("Selected", selected.date), y: .value(chartLabel, selected.value))
+                .symbolSize(120)
+                .foregroundStyle(Theme.Colors.panel)
+            PointMark(x: .value("Selected", selected.date), y: .value(chartLabel, selected.value))
+                .symbolSize(64)
+                .foregroundStyle(chartColor)
         }
     }
 

@@ -6,14 +6,14 @@ struct AppToggleStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Toggle(isOn: configuration.$isOn) {
             configuration.label
-                .font(Theme.Typography.callout)
+                .font(Theme.Typography.calloutStrong)
                 .foregroundStyle(Theme.Colors.textPrimary)
         }
         .toggleStyle(.switch)
-        // Green reads as "on" in both appearances; ink would turn chalk-white in dark mode.
         .tint(Theme.Colors.success)
-        .padding(.horizontal, Theme.Spacing.lg)
-        .padding(.vertical, Theme.Spacing.md)
-        .softCard(elevation: 0)
+        .frame(minHeight: Theme.Layout.minimumTapTarget)
+        .padding(.horizontal, Theme.Spacing.md)
+        .padding(.vertical, Theme.Spacing.xs)
+        .background(Theme.Colors.panelInset, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous))
     }
 }

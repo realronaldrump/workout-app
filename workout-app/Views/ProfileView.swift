@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 struct ProfileView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -10,6 +9,7 @@ struct ProfileView: View {
     @State private var showingWorkoutHistory = false
     @State private var showingExerciseList = false
     @State private var lifetimeVolume: Double = 0
+    @FocusState private var editingName: Bool
 
     @AppStorage("profileName") private var profileName = ""
 
@@ -29,7 +29,7 @@ struct ProfileView: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        .navigationTitle(profileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "More" : displayName)
+        .navigationTitle("More")
         .navigationBarTitleDisplayMode(.large)
         .analyticsScreen("Profile")
         .task(id: dataManager.datasetRevision) {
@@ -44,19 +44,43 @@ struct ProfileView: View {
     }
 
     private var headerSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text(memberBadge)
-                    .font(Theme.Typography.callout)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-            }
-            .accessibilityElement(children: .combine)
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            HStack(spacing: Theme.Spacing.md) {
+                if !dynamicTypeSize.isAccessibilitySize {
+                    monogram
+                }
 
-            ProfileFieldRow(
-                title: "Name",
-                promptText: "Add your name",
-                text: $profileName
-            )
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    TextField("Add your name", text: $profileName)
+                        .font(Theme.Typography.cardHeader)
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .focused($editingName)
+                        .textContentType(.name)
+                        .textInputAutocapitalization(.words)
+                        .submitLabel(.done)
+                        .onSubmit { editingName = false }
+                        .accessibilityLabel("Name")
+                        .accessibilityHint("Saved automatically as you type")
+
+                    Text(memberBadge)
+                        .font(Theme.Typography.subheadline)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button {
+                    editingName.toggle()
+                } label: {
+                    Image(systemName: editingName ? "checkmark" : "pencil")
+                        .font(Theme.Iconography.title3Strong)
+                        .foregroundStyle(Theme.Colors.accent)
+                        .frame(width: Theme.Layout.minimumTapTarget, height: Theme.Layout.minimumTapTarget)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(AppInteractionButtonStyle())
+                .accessibilityLabel(editingName ? "Done editing name" : "Edit name")
+            }
+            Divider()
 
             let layout = dynamicTypeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.md))
@@ -64,16 +88,39 @@ struct ProfileView: View {
             layout {
                 profileStats
             }
-            .padding(.vertical, Theme.Spacing.lg)
-            .padding(.horizontal, Theme.Spacing.md)
-            .softCard()
         }
+        .padding(Theme.Spacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .softCard(elevation: 2)
+    }
+
+    private var monogram: some View {
+        let words = profileName.split(whereSeparator: \.isWhitespace)
+        let initials = words.prefix(2).compactMap(\.first).map { String($0).uppercased() }.joined()
+        return Circle()
+            .fill(Theme.accentGradient)
+            .frame(width: 60, height: 60)
+            .overlay {
+                Circle().strokeBorder(Theme.Colors.onAccent.opacity(0.35), lineWidth: 1.5)
+                    .padding(4)
+                if initials.isEmpty {
+                    Image(systemName: "person.fill")
+                        .font(Theme.Iconography.title2)
+                } else {
+                    Text(initials)
+                        .font(Theme.Typography.avatarMonogram)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.45)
+                        .padding(8)
+                }
+            }
+            .foregroundStyle(Theme.Colors.onAccent)
+            .accessibilityHidden(true)
     }
 
     private var memberBadge: String {
         guard let firstDate = dataManager.workouts.last?.date else { return "No workouts logged yet." }
-        return "Lifting since \(firstDate.formatted(.dateTime.month(.wide).year()))."
+        return "Training since \(firstDate.formatted(.dateTime.month(.wide).year()))."
     }
 
     @ViewBuilder
@@ -102,9 +149,8 @@ struct ProfileView: View {
             Haptics.selection()
             action()
         } label: {
-            DisplayStat(value: value, label: title)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, Theme.Spacing.xs)
+            DisplayStat(value: value, label: title, tint: Theme.Colors.accent)
+                .frame(maxWidth: .infinity, minHeight: Theme.Layout.minimumTapTarget, alignment: .leading)
                 .contentShape(.rect)
         }
         .buttonStyle(PressableCardButtonStyle())
@@ -116,38 +162,56 @@ struct ProfileView: View {
 
             VStack(spacing: 0) {
                 NavigationLink(destination: ExportWorkoutsView(dataManager: dataManager, iCloudManager: iCloudManager)) {
-                    ExploreRow(title: "Export training log", subtitle: "AI analysis, spreadsheets, and training reports", showsRule: false)
+                    toolRow("Export training log", detail: "AI log, spreadsheet, report or backup", icon: "square.and.arrow.up", first: true)
                 }
-                .buttonStyle(PressableCardButtonStyle())
                 .accessibilityIdentifier("profile-export")
 
-                NavigationLink(destination: FeatureGuidesView(iCloudManager: iCloudManager)) {
-                    ExploreRow(title: "Feature guides", subtitle: "Walkthroughs of the main screens")
+                NavigationLink(destination: SettingsView(
+                    dataManager: dataManager,
+                    iCloudManager: iCloudManager,
+                    selectedTab: $selectedTab
+                )) {
+                    toolRow("Settings", detail: "Training, Apple Health, data and appearance", icon: "slider.horizontal.3")
                 }
-                .buttonStyle(PressableCardButtonStyle())
+
+                NavigationLink(destination: FeatureGuidesView(iCloudManager: iCloudManager)) {
+                    toolRow("Feature guides", detail: "Try the controls and explore each screen", icon: "book")
+                }
 
                 NavigationLink(destination: ChangelogHistoryView()) {
-                    ExploreRow(title: "What's new", subtitle: "Release notes for each version")
+                    toolRow("What's new", detail: "Release notes by version", icon: "clock.arrow.circlepath")
                 }
-                .buttonStyle(PressableCardButtonStyle())
-
-                NavigationLink(
-                    destination: SettingsView(
-                        dataManager: dataManager,
-                        iCloudManager: iCloudManager,
-                        selectedTab: $selectedTab
-                    )
-                ) {
-                    ExploreRow(title: "Settings", subtitle: "Training, Apple Health, data, and appearance")
-                }
-                .buttonStyle(PressableCardButtonStyle())
             }
+            .buttonStyle(PressableCardButtonStyle())
+            .padding(.horizontal, Theme.Spacing.md)
+            .softCard()
         }
     }
 
-    private var displayName: String {
-        let name = profileName.trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty ? "Your name" : name
+    private func toolRow(_ title: String, detail: String, icon: String, first: Bool = false) -> some View {
+        HStack(spacing: Theme.Spacing.md) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                IconTile(systemImage: icon, tint: Theme.Colors.accent, size: 40)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(Theme.Typography.title4)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                Text(detail)
+                    .font(Theme.Typography.subheadline)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(Theme.Iconography.mediumStrong)
+                .foregroundStyle(Theme.Colors.textMuted)
+                .accessibilityHidden(true)
+        }
+        .ledgerRow(showsRule: !first)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title), \(detail)")
+        .accessibilityAddTraits(.isButton)
     }
 
     /// Matches History's total: relationship-aggregated volume per workout.
@@ -157,46 +221,11 @@ struct ProfileView: View {
         let total = await Task.detached(priority: .utility) {
             workouts.reduce(0) { $0 + ExerciseAggregation.summary(for: $1, resolver: resolver).volume }
         }.value
+        guard !Task.isCancelled else { return }
         lifetimeVolume = total
     }
 
     private var uniqueExercisesCount: Int {
         dataManager.allExerciseNames().count
-    }
-}
-
-private struct ProfileFieldRow: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    let title: String
-    let promptText: String
-    @Binding var text: String
-    var keyboardType: UIKeyboardType = .default
-
-    var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Theme.Spacing.md))
-        layout {
-            Text(title)
-                .font(Theme.Typography.subheadline)
-                .foregroundStyle(Theme.Colors.textSecondary)
-
-            TextField(promptText, text: $text)
-                .font(Theme.Typography.headline)
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .keyboardType(keyboardType)
-                .textInputAutocapitalization(.words)
-                .submitLabel(.done)
-                .textContentType(.name)
-                .accessibilityLabel(title)
-                .accessibilityHint("Saved automatically as you type")
-        }
-        .padding(.horizontal, Theme.Spacing.lg)
-        .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? Theme.Spacing.sm : 0)
-        .frame(minHeight: 52)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
-                .fill(Theme.Colors.panelInset)
-        )
     }
 }

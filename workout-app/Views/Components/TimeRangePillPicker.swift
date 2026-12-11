@@ -52,8 +52,11 @@ struct TimeRangePillPicker<T: Hashable>: View {
             AppSegmentedPicker(
                 title: controlTitle,
                 selection: Binding(get: { selected }, set: { value in
-                    if isSpecialOption?(value) == true, let onCustomTap { onCustomTap() }
-                    else { selected = value }
+                    if isSpecialOption?(value) == true, let onCustomTap {
+                        onCustomTap()
+                    } else {
+                        selected = value
+                    }
                 }),
                 options: options.map { (label: label($0), value: $0) }
             )
@@ -129,7 +132,7 @@ struct TimeRangePillPicker<T: Hashable>: View {
             .background {
                 if isSelected {
                     Capsule()
-                        .fill(Theme.Colors.accent)
+                        .fill(Theme.accentGradient)
                         .matchedGeometryEffect(id: "selected-range", in: selectionNamespace)
                 }
             }

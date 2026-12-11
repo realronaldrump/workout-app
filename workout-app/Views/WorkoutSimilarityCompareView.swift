@@ -18,7 +18,9 @@ struct WorkoutSimilarityCompareView: View {
     @EnvironmentObject private var dataManager: WorkoutDataManager
     @EnvironmentObject private var similarityEngine: WorkoutSimilarityEngine
 
-    private let maxContentWidth: CGFloat = 820
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var changesOnly = false
 
     private var selectedWorkout: Workout? {
         dataManager.workouts.first(where: { $0.id == selection.selectedWorkoutId })
@@ -40,7 +42,7 @@ struct WorkoutSimilarityCompareView: View {
             AdaptiveBackground()
 
             ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: Theme.Spacing.xxl) {
+                LazyVStack(alignment: .leading, spacing: Theme.Spacing.section) {
                     if let selectedWorkout, let priorWorkout, let comparison {
                         header(selectedWorkout: selectedWorkout, priorWorkout: priorWorkout)
                         summarySection(comparison: comparison)
@@ -49,10 +51,10 @@ struct WorkoutSimilarityCompareView: View {
                         unavailableState
                     }
                 }
-                .padding(.vertical, Theme.Spacing.xxl)
-                .padding(.horizontal, Theme.Spacing.lg)
-                .frame(maxWidth: maxContentWidth, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.top, Theme.Spacing.sm)
+                .padding(.bottom, Theme.Spacing.xxl)
+                .padding(.horizontal, Theme.Layout.screenGutter)
+                .contentColumn()
             }
         }
         .collapsingTitle("Workout match")
@@ -66,178 +68,150 @@ struct WorkoutSimilarityCompareView: View {
                 systemImage: "arrow.left.arrow.right"
             )
 
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: Theme.Spacing.md) {
-                    workoutHeaderCard(title: "Selected", workout: selectedWorkout)
-                    workoutHeaderCard(title: "Prior match", workout: priorWorkout)
-                }
-
-                VStack(spacing: Theme.Spacing.md) {
-                    workoutHeaderCard(title: "Selected", workout: selectedWorkout)
-                    workoutHeaderCard(title: "Prior match", workout: priorWorkout)
-                }
+            VStack(alignment: .leading, spacing: 0) {
+                workoutHeader(title: "Prior", workout: priorWorkout, tint: Theme.Colors.textSecondary)
+                Divider().overlay(Theme.Colors.rule)
+                workoutHeader(title: "Selected", workout: selectedWorkout, tint: Theme.Colors.accent)
             }
+            .padding(.horizontal, Theme.Spacing.lg)
+            .softCard()
         }
     }
 
-    private func workoutHeaderCard(title: String, workout: Workout) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Text(title)
-                .font(Theme.Typography.captionBold)
-                .foregroundStyle(Theme.Colors.textSecondary)
-
-            Text(workout.name)
-                .font(Theme.Typography.title3)
-                .foregroundStyle(Theme.Colors.textPrimary)
-
-            Text(workout.date.formatted(date: .abbreviated, time: .shortened))
-                .font(Theme.Typography.subheadline)
-                .foregroundStyle(Theme.Colors.textSecondary)
+    private func workoutHeader(title: String, workout: Workout, tint: Color) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Theme.Spacing.md))
+        return NavigationLink {
+            WorkoutDetailView(workout: workout)
+        } label: {
+            layout {
+                Text(title)
+                    .font(Theme.Typography.footnoteStrong)
+                    .foregroundStyle(tint)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(workout.name)
+                        .font(Theme.Typography.headline)
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                    Text(workout.date.formatted(date: .abbreviated, time: .shortened))
+                        .font(Theme.Typography.subheadline)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
+                if !dynamicTypeSize.isAccessibilitySize {
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(Theme.Iconography.small)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, Theme.Spacing.md)
+            .contentShape(.rect)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Theme.Spacing.lg)
-        .softCard(elevation: 1)
+        .buttonStyle(AppInteractionButtonStyle())
     }
 
     private func summarySection(comparison: WorkoutSimilarityComparison) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text("Summary")
-                .font(Theme.Typography.title3)
-                .foregroundStyle(Theme.Colors.textPrimary)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
+            : AnyLayout(StatColumns())
+        return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            Label(comparison.kind.title, systemImage: comparison.kind.iconName)
+                .font(Theme.Typography.headline)
+                .foregroundStyle(Theme.Colors.accent)
 
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Theme.Spacing.md) {
-                    summaryPill(title: "Match", value: comparison.kind.title)
-                    summaryPill(title: "Shared", value: "\(comparison.sharedExerciseCount)")
-                    summaryPill(title: "Same position", value: "\(comparison.samePositionCount)")
-                }
-
-                VStack(spacing: Theme.Spacing.sm) {
-                    summaryPill(title: "Match", value: comparison.kind.title)
-                    HStack(spacing: Theme.Spacing.md) {
-                        summaryPill(title: "Shared", value: "\(comparison.sharedExerciseCount)")
-                        summaryPill(title: "Same position", value: "\(comparison.samePositionCount)")
-                    }
-                }
+            layout {
+                DisplayStat(value: comparison.sharedExerciseCount.formatted(), label: "shared")
+                DisplayStat(value: comparison.samePositionCount.formatted(), label: "same position")
+                DisplayStat(value: (comparison.rows.count - comparison.samePositionCount).formatted(),
+                            label: "changes")
             }
         }
     }
 
-    private func summaryPill(title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.Colors.textSecondary)
-
-            Text(value)
-                .font(Theme.Typography.headline)
-                .foregroundStyle(Theme.Colors.textPrimary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Theme.Spacing.md)
-        .softCard(elevation: 1)
-    }
-
     private func comparisonRowsSection(rows: [WorkoutSimilarityComparisonRow]) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text("Exercise order")
-                .font(Theme.Typography.title3)
-                .foregroundStyle(Theme.Colors.textPrimary)
-
+        let changes = rows.filter { $0.kind != .samePosition }
+        let canFilter = !changes.isEmpty && changes.count < rows.count
+        return VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            SectionHeading(title: "Exercise order")
             if rows.isEmpty {
                 unavailableState
             } else {
-                ForEach(rows) { row in
-                    WorkoutSimilarityComparisonRowCard(row: row)
+                if canFilter {
+                    AppSegmentedPicker(title: "Exercise order", selection: $changesOnly,
+                                       options: [("All exercises", false), ("Changes only", true)])
                 }
+
+                VStack(spacing: 0) {
+                    ForEach(changesOnly && canFilter ? changes : rows) { row in
+                        WorkoutSimilarityComparisonRowCard(row: row)
+                    }
+                }
+                .animation(reduceMotion ? nil : Theme.Animation.quick, value: changesOnly)
             }
         }
     }
 
     private var unavailableState: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text("Comparison unavailable")
-                .font(Theme.Typography.title3)
-                .foregroundStyle(Theme.Colors.textPrimary)
-
-            Text("The workout match data for this pair is no longer available.")
-                .font(Theme.Typography.body)
-                .foregroundStyle(Theme.Colors.textSecondary)
-        }
-        .padding(Theme.Spacing.lg)
-        .softCard(elevation: 1)
+        EmptyStateCard(title: "Comparison unavailable", message: "This workout match is no longer available.")
     }
 }
 
 private struct WorkoutSimilarityComparisonRowCard: View {
     let row: WorkoutSimilarityComparisonRow
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var tint: Color {
         switch row.kind {
-        case .samePosition:
-            return Theme.Colors.success
-        case .moved:
-            return Theme.Colors.accent
-        case .onlyInSelected:
-            return Theme.Colors.warning
-        case .onlyInPrior:
-            return Theme.Colors.accentSecondary
+        case .samePosition: return Theme.Colors.success
+        case .moved: return Theme.Colors.accent
+        case .onlyInSelected: return Theme.Colors.warning
+        case .onlyInPrior: return Theme.Colors.textSecondary
         }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            HStack(spacing: Theme.Spacing.sm) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
+            : AnyLayout(HStackLayout(spacing: Theme.Spacing.md))
+        layout {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(row.selectedExerciseName ?? row.priorExerciseName ?? "Exercise")
+                    .font(Theme.Typography.headline)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                if let prior = row.priorExerciseName, let selected = row.selectedExerciseName,
+                   prior != selected {
+                    Text("Previously \(prior)")
+                        .font(Theme.Typography.footnote)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
                 Text(row.kind.title)
-                    .font(Theme.Typography.captionBold)
+                    .font(Theme.Typography.footnoteStrong)
                     .foregroundStyle(tint)
-                    .padding(.horizontal, Theme.Spacing.sm)
-                    .padding(.vertical, Theme.Spacing.xs)
-                    .background(tint.opacity(0.12))
-                    .clipShape(Capsule())
-
-                Spacer()
-
-                if let selectedPosition = row.selectedPosition, let priorPosition = row.priorPosition {
-                    Text("#\(selectedPosition) / #\(priorPosition)")
-                        .font(Theme.Typography.captionBold)
-                        .foregroundStyle(Theme.Colors.textTertiary)
-                } else if let selectedPosition = row.selectedPosition {
-                    Text("Selected #\(selectedPosition)")
-                        .font(Theme.Typography.captionBold)
-                        .foregroundStyle(Theme.Colors.textTertiary)
-                } else if let priorPosition = row.priorPosition {
-                    Text("Prior #\(priorPosition)")
-                        .font(Theme.Typography.captionBold)
-                        .foregroundStyle(Theme.Colors.textTertiary)
+            }
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            HStack(spacing: Theme.Spacing.sm) {
+                if let prior = row.priorPosition {
+                    Text("#\(prior)")
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .accessibilityLabel("Prior position \(prior)")
+                }
+                if row.selectedPosition != nil && row.priorPosition != nil {
+                    Image(systemName: "arrow.forward")
+                        .font(Theme.Iconography.mediumStrong)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .accessibilityHidden(true)
+                }
+                if let current = row.selectedPosition {
+                    Text("#\(current)")
+                        .foregroundStyle(Theme.Colors.accent)
+                        .accessibilityLabel("Selected position \(current)")
                 }
             }
-
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: Theme.Spacing.md) {
-                    exerciseColumn(title: "Selected", name: row.selectedExerciseName)
-                    exerciseColumn(title: "Prior", name: row.priorExerciseName)
-                }
-
-                VStack(spacing: Theme.Spacing.md) {
-                    exerciseColumn(title: "Selected", name: row.selectedExerciseName)
-                    exerciseColumn(title: "Prior", name: row.priorExerciseName)
-                }
-            }
+            .font(Theme.Typography.numberSmall)
+            .layoutPriority(1)
         }
-        .padding(Theme.Spacing.lg)
-        .softCard(elevation: 1)
-    }
-
-    private func exerciseColumn(title: String, name: String?) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.Colors.textSecondary)
-            Text(name ?? "—")
-                .font(Theme.Typography.bodyBold)
-                .foregroundStyle(name == nil ? Theme.Colors.textTertiary : Theme.Colors.textPrimary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .ledgerRow()
+        .accessibilityElement(children: .combine)
     }
 }

@@ -82,181 +82,17 @@ struct LoadedPlate: Identifiable, Hashable {
 
 // MARK: - Barbell
 
-/// The week as a barbell seen from the side: knurled shaft, sleeve collar, then one
-/// bumper plate per session, with dashed slots for the sessions still to go.
-/// Plates slide on once when the view first appears.
-struct BarbellLoadView: View {
-    let plates: [LoadedPlate]
-    let goal: Int
-    var plateHeight: CGFloat = 104
-    var showsDayLabels = true
-    /// Plates before this index are already on the bar when the view appears; the
-    /// rest slide on. Today loads the whole week; the finish screen adds one plate.
-    var animatesFromIndex = 0
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var loadedCount = 0
-    @State private var hasAnimated = false
-
-    private var slotCount: Int { max(goal, plates.count, 1) }
-
-    var body: some View {
-        GeometryReader { proxy in
-            let metrics = layoutMetrics(width: proxy.size.width)
-            ZStack(alignment: .topLeading) {
-                shaft(metrics: metrics)
-
-                ForEach(0..<slotCount, id: \.self) { index in
-                    slot(index: index, metrics: metrics)
-                        .offset(x: metrics.firstPlateX + CGFloat(index) * (metrics.plateWidth + metrics.gap))
-                }
-            }
-        }
-        .frame(height: plateHeight + (showsDayLabels ? 22 : 0))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilitySummary)
-        .onAppear(perform: loadPlates)
-        .onChange(of: plates.count) { _, newValue in
-            withAnimation(reduceMotion ? nil : Theme.Animation.plateLoad) {
-                loadedCount = newValue
-            }
-        }
-    }
-
-    private struct Metrics {
-        let plateWidth: CGFloat
-        let gap: CGFloat
-        let collarX: CGFloat
-        let firstPlateX: CGFloat
-        let width: CGFloat
-    }
-
-    private func layoutMetrics(width: CGFloat) -> Metrics {
-        let collarX = min(76, width * 0.2)
-        let firstPlateX = collarX + 18
-        let sleeveTail: CGFloat = 22
-        let available = max(width - firstPlateX - sleeveTail, 1)
-        let gap = min(5, available / CGFloat(slotCount) * 0.2)
-        let natural = (available - gap * CGFloat(slotCount - 1)) / CGFloat(slotCount)
-        return Metrics(
-            plateWidth: min(30, max(natural, 0.5)),
-            gap: gap,
-            collarX: collarX,
-            firstPlateX: firstPlateX,
-            width: width
-        )
-    }
-
-    private func shaft(metrics: Metrics) -> some View {
-        let centerY = plateHeight / 2
-        return ZStack(alignment: .topLeading) {
-            // Shaft with a knurled grip section on the left.
-            Capsule()
-                .fill(Theme.Colors.panelStrong)
-                .frame(width: metrics.collarX, height: 10)
-                .overlay(alignment: .leading) {
-                    KnurlPattern()
-                        .frame(width: metrics.collarX * 0.72, height: 10)
-                        .clipShape(Capsule())
-                }
-                .offset(y: centerY - 5)
-
-            // Sleeve, running under the plates to the end of the bar.
-            Capsule()
-                .fill(Theme.Colors.panelStrong)
-                .frame(width: max(metrics.width - metrics.collarX, 0), height: 18)
-                .offset(x: metrics.collarX, y: centerY - 9)
-
-            // Sleeve collar.
-            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                .fill(Theme.Colors.decorativeSubtle)
-                .frame(width: 12, height: 44)
-                .offset(x: metrics.collarX, y: centerY - 22)
-        }
-    }
-
-    @ViewBuilder
-    private func slot(index: Int, metrics: Metrics) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
-        VStack(alignment: .leading, spacing: 6) {
-            if index < plates.count {
-                let plate = plates[index]
-                let isLoaded = index < loadedCount
-                shape
-                    .fill(plate.category.color)
-                    .overlay {
-                        // The hub: where the plate rides on the sleeve.
-                        Rectangle()
-                            .fill(Color.black.opacity(colorScheme == .dark ? 0.22 : 0.14))
-                            .frame(height: 18)
-                    }
-                    .clipShape(shape)
-                    .overlay {
-                        if plate.category == .conditioning {
-                            shape.strokeBorder(Theme.Colors.decorativeSubtle, lineWidth: 1)
-                        }
-                    }
-                    .frame(width: metrics.plateWidth, height: plateHeight)
-                    .offset(x: isLoaded || reduceMotion ? 0 : 36)
-                    .opacity(isLoaded || reduceMotion ? 1 : 0)
-
-                if showsDayLabels, metrics.plateWidth >= 20 {
-                    Text(plate.date.formatted(.dateTime.weekday(.abbreviated)))
-                        .font(Theme.Typography.caption2)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .frame(width: metrics.plateWidth + metrics.gap)
-                        .opacity(isLoaded || reduceMotion ? 1 : 0)
-                }
-            } else {
-                shape
-                    .strokeBorder(
-                        Theme.Colors.decorativeSubtle,
-                        style: StrokeStyle(lineWidth: 1.5, dash: [4, 4])
-                    )
-                    .background(shape.fill(Theme.Colors.ground))
-                    .frame(width: metrics.plateWidth, height: plateHeight)
-                if showsDayLabels {
-                    Color.clear.frame(width: metrics.plateWidth, height: 16)
-                }
-            }
-        }
-    }
-
-    private func loadPlates() {
-        guard !hasAnimated else {
-            loadedCount = plates.count
-            return
-        }
-        hasAnimated = true
-        let firstAnimated = min(max(animatesFromIndex, 0), plates.count)
-        guard !reduceMotion, firstAnimated < plates.count else {
-            loadedCount = plates.count
-            return
-        }
-        loadedCount = firstAnimated
-        for index in firstAnimated..<plates.count {
-            let step = Double(index - firstAnimated)
-            withAnimation(Theme.Animation.plateLoad.delay(0.25 + step * 0.09)) {
-                loadedCount = index + 1
-            }
-        }
-    }
-
-    private var accessibilitySummary: String {
-        let loaded = plates.map {
-            "\($0.category.title) on \($0.date.formatted(.dateTime.weekday(.wide)))"
-        }
-        let base = "\(plates.count) of \(max(goal, 1)) sessions loaded this week"
-        return loaded.isEmpty ? base : base + ": " + loaded.joined(separator: ", ")
-    }
-}
-
 /// Goal progress loads matched plate pairs around the central grip.
 struct GoalBarbellView: View {
     let progress: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var steel: LinearGradient {
+        LinearGradient(
+            colors: [Theme.Colors.textMuted, Theme.Colors.panelStrong, .white, Theme.Colors.decorativeSubtle, Theme.Colors.textSecondary],
+            startPoint: .top, endPoint: .bottom
+        )
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -265,7 +101,7 @@ struct GoalBarbellView: View {
 
             ZStack {
                 Capsule()
-                    .fill(Theme.Colors.panelStrong)
+                    .fill(steel)
                     .frame(height: 8)
 
                 HStack(spacing: 0) {
@@ -281,13 +117,14 @@ struct GoalBarbellView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(height: 56)
+        .animation(reduceMotion ? nil : Theme.Animation.smooth, value: progress)
         .accessibilityHidden(true)
     }
 
     private func sleeve(plateWidth: CGFloat, tipWidth: CGFloat) -> some View {
         HStack(spacing: 0) {
             RoundedRectangle(cornerRadius: 2)
-                .fill(Theme.Colors.textMuted)
+                .fill(steel)
                 .frame(width: 6, height: 24)
                 .padding(.trailing, 3)
 
@@ -301,7 +138,7 @@ struct GoalBarbellView: View {
         }
         .background {
             Capsule()
-                .fill(Theme.Colors.decorativeSubtle)
+                .fill(steel)
                 .frame(height: 12)
         }
     }
@@ -316,11 +153,17 @@ struct GoalBarbellView: View {
             .frame(width: width, height: height)
             .overlay(alignment: .bottom) {
                 Rectangle()
-                    .fill(Theme.Colors.plateGreen)
+                    .fill(Theme.accentGradient)
                     .frame(height: height * CGFloat(fill))
             }
+            .overlay {
+                LinearGradient(
+                    colors: [.white.opacity(0.45), .clear, .clear, .black.opacity(0.24)],
+                    startPoint: .leading, endPoint: .trailing
+                )
+            }
             .clipShape(edge)
-            .overlay { edge.strokeBorder(Theme.Colors.ink.opacity(0.22), lineWidth: 1) }
+            .overlay { edge.strokeBorder(Theme.Colors.ink.opacity(0.16), lineWidth: 1) }
     }
 }
 
@@ -380,6 +223,7 @@ struct DisplayStat: View {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(value)
                     .font(valueFont)
+                    .contentTransition(.numericText())
                     .foregroundStyle(tint)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -636,7 +480,7 @@ extension ScreenHeader where Accessory == EmptyView {
 
 // MARK: - Text Link
 
-/// An inline action that reads as text: ink, semibold, with a chevron when it navigates.
+/// A short action link with a chevron when it navigates.
 struct TextLinkLabel: View {
     let title: String
     var showsChevron = true
@@ -651,7 +495,7 @@ struct TextLinkLabel: View {
                     .accessibilityHidden(true)
             }
         }
-        .foregroundStyle(Theme.Colors.textPrimary)
+        .foregroundStyle(Theme.Colors.accent)
         .frame(minHeight: Theme.Layout.minimumTapTarget)
         .contentShape(.rect)
     }

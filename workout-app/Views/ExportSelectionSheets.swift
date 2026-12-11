@@ -60,10 +60,10 @@ struct ExportExerciseSelectionSheet: View {
                                             toggleExercise(exerciseName)
                                         },
                                         content: {
-                                        Text(exerciseName)
-                                            .font(Theme.Typography.body)
-                                            .foregroundStyle(Theme.Colors.textPrimary)
-                                            .multilineTextAlignment(.leading)
+                                            Text(exerciseName)
+                                                .font(Theme.Typography.body)
+                                                .foregroundStyle(Theme.Colors.textPrimary)
+                                                .multilineTextAlignment(.leading)
                                         }
                                     )
                                 }
@@ -331,9 +331,9 @@ private struct ExportSelectionSearchField: View {
                 .accessibilityLabel("Clear search")
             }
         }
-        .padding(.horizontal, Theme.Spacing.lg)
-        .padding(.vertical, Theme.Spacing.md)
-        .glassBackground(cornerRadius: Theme.CornerRadius.xlarge, elevation: 1)
+        .padding(.horizontal, Theme.Spacing.md)
+        .frame(minHeight: 50)
+        .softCard(cornerRadius: Theme.CornerRadius.medium)
     }
 }
 

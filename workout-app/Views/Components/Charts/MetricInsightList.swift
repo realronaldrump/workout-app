@@ -42,10 +42,14 @@ struct MetricInsightRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
-            TintMark(tint: toneColor)
-                .alignmentGuide(.firstTextBaseline) { dimensions in dimensions[.bottom] - 2 }
+            Image(systemName: insight.icon)
+                .font(Theme.Iconography.mediumStrong)
+                .foregroundStyle(toneColor)
+                .frame(width: 30, height: 30)
+                .background(toneColor.opacity(Theme.Opacity.subtleFill), in: Circle())
+                .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(insight.title)
                         .font(Theme.Typography.headline)

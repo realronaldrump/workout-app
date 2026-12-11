@@ -6,33 +6,28 @@ struct WorkoutVariantSummaryCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
-                Text("How this one differed")
-                    .font(Theme.Typography.subheadlineStrong)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-
-                Spacer()
-
-                Text("Seen \(review.exactVariantSampleSize)×")
-                    .font(Theme.Typography.subheadline)
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.Colors.textSecondary)
-            }
+            Text(review.workout.date.formatted(date: .abbreviated, time: .shortened))
+                .font(Theme.Typography.captionStrong)
+                .foregroundStyle(Theme.Colors.accent)
 
             Text(review.variantLabel)
                 .font(Theme.Typography.title3)
                 .foregroundStyle(Theme.Colors.textPrimary)
 
-            VStack(spacing: Theme.Spacing.sm) {
-                ForEach(Array(review.differences.prefix(maxDifferences))) { difference in
-                    WorkoutVariantDifferenceRow(difference: difference)
+            if maxDifferences > 0 {
+                VStack(spacing: Theme.Spacing.md) {
+                    ForEach(Array(review.differences.prefix(maxDifferences))) { difference in
+                        WorkoutVariantDifferenceRow(difference: difference)
+                    }
                 }
             }
 
             Text("\(review.exactVariantSampleSize) of \(review.peerSampleSize) similar sessions")
-                .font(Theme.Typography.microcopy)
-                .foregroundStyle(Theme.Colors.textTertiary)
+                .font(Theme.Typography.footnote)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .padding(.trailing, Theme.Spacing.lg)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Theme.Spacing.lg)
         .softCard(elevation: 2)
     }
@@ -44,31 +39,39 @@ struct WorkoutVariantPatternCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            HStack(alignment: .top, spacing: Theme.Spacing.sm) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(pattern.groupLabel)
-                        .font(Theme.Typography.title3)
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                    Text(patternLead(for: pattern))
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                }
-
-                Spacer()
-
-                Text("Seen \(pattern.sampleSize)x")
-                    .font(Theme.Typography.captionBold)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-            }
+            Text(pattern.groupLabel)
+                .font(Theme.Typography.title3)
+                .foregroundStyle(Theme.Colors.textPrimary)
+            Text(patternLead(for: pattern))
+                .font(Theme.Typography.calloutStrong)
+                .foregroundStyle(Theme.Colors.textSecondary)
 
             Text(primarySummary(for: pattern.evidence))
                 .font(Theme.Typography.subheadline)
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(Theme.Colors.textPrimary)
 
-            Text("\(pattern.baselineSampleSize) comparison sessions, \(pattern.representativeWorkout.date.formatted(date: .abbreviated, time: .omitted))")
-                .font(Theme.Typography.microcopy)
-                .foregroundStyle(Theme.Colors.textTertiary)
+            ForEach(Array(pattern.evidence.prefix(maxEvidence))) { comparison in
+                HStack(spacing: Theme.Spacing.sm) {
+                    Text(friendlyMetricName(for: comparison))
+                        .font(Theme.Typography.footnote)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                    Spacer(minLength: 0)
+                    Text(comparison.percentDeltaLabel)
+                        .font(Theme.Typography.footnoteBold)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.Colors.accent)
+                        .layoutPriority(1)
+                }
+                .accessibilityElement(children: .combine)
+            }
+
+            let date = pattern.representativeWorkout.date.formatted(date: .abbreviated, time: .omitted)
+            Text("\(pattern.sampleSize) sessions vs \(pattern.baselineSampleSize) · \(date)")
+                .font(Theme.Typography.caption)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .padding(.trailing, Theme.Spacing.lg)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Theme.Spacing.lg)
         .softCard(elevation: 1)
     }
@@ -80,30 +83,15 @@ struct WorkoutVariantDetailCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            HStack(alignment: .top, spacing: Theme.Spacing.md) {
-                Image(systemName: difference.kind.iconName)
-                    .font(Theme.Typography.bodyStrong)
-                    .foregroundStyle(Theme.Colors.accent)
-                    .frame(width: 34, height: 34)
-                    .background(Theme.Colors.accentTint)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(difference.kind.title)
-                        .font(Theme.Typography.captionBold)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                    Text(leadText(for: difference))
-                        .font(Theme.Typography.headline)
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                    Text(comparisonCaption(for: difference))
-                        .font(Theme.Typography.caption)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                }
-
-                Spacer()
-
-                Text("Seen \(difference.variantSampleSize)x")
-                    .font(Theme.Typography.captionBold)
+            Label(difference.kind.title, systemImage: difference.kind.iconName)
+                .font(Theme.Typography.footnoteStrong)
+                .foregroundStyle(Theme.Colors.accent)
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                Text(leadText(for: difference))
+                    .font(Theme.Typography.headline)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                Text(comparisonCaption(for: difference))
+                    .font(Theme.Typography.footnote)
                     .foregroundStyle(Theme.Colors.textSecondary)
             }
 
@@ -120,8 +108,9 @@ struct WorkoutVariantDetailCard: View {
                 .padding(.top, Theme.Spacing.sm)
             } label: {
                 Text(showNumbers ? "Hide numbers" : "See numbers")
-                    .font(Theme.Typography.captionBold)
+                    .font(Theme.Typography.subheadlineStrong)
                     .foregroundStyle(Theme.Colors.accent)
+                    .frame(minHeight: Theme.Layout.minimumTapTarget)
             }
         }
         .padding(Theme.Spacing.lg)
@@ -143,7 +132,7 @@ struct WorkoutVariantDifferenceRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(leadText(for: difference))
-                    .font(Theme.Typography.captionBold)
+                    .font(Theme.Typography.calloutStrong)
                     .foregroundStyle(Theme.Colors.textPrimary)
                 Text(comparisonCaption(for: difference))
                     .font(Theme.Typography.microcopy)
@@ -151,7 +140,7 @@ struct WorkoutVariantDifferenceRow: View {
                 Text(primarySummary(for: difference.evidence))
                     .font(Theme.Typography.microcopy)
                     .foregroundStyle(Theme.Colors.textSecondary)
-                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer()
@@ -162,49 +151,47 @@ struct WorkoutVariantDifferenceRow: View {
 struct WorkoutVariantMetricRow: View {
     let comparison: WorkoutVariantMetricComparison
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
-        HStack(spacing: Theme.Spacing.md) {
-            Image(systemName: comparison.kind.iconName)
-                .font(Theme.Typography.captionBold)
-                .foregroundStyle(deltaTint)
-                .frame(width: 28, height: 28)
-                .background(deltaTint.opacity(0.10))
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(friendlyMetricName(for: comparison))
-                    .font(Theme.Typography.captionBold)
-                    .foregroundStyle(Theme.Colors.textPrimary)
-
-                Text(effectLine(for: comparison))
-                    .font(Theme.Typography.microcopy)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-
-                Text(
-                    "About \(differenceLabel(for: comparison)), \(formattedValue(comparison.variantAverage, kind: comparison.kind)) "
-                        + "vs \(formattedValue(comparison.baselineAverage, kind: comparison.kind))"
-                )
-                    .font(Theme.Typography.microcopy)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-
-                Text("Seen in \(comparison.variantSampleSize) vs \(comparison.baselineSampleSize) sessions")
-                    .font(Theme.Typography.microcopy)
-                    .foregroundStyle(Theme.Colors.textTertiary)
-            }
-
-            Spacer()
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Label(friendlyMetricName(for: comparison), systemImage: comparison.kind.iconName)
+                .font(Theme.Typography.calloutStrong)
+                .foregroundStyle(Theme.Colors.textPrimary)
+            Text("About \(differenceLabel(for: comparison)) (\(comparison.percentDeltaLabel))")
+                .font(Theme.Typography.footnoteStrong)
+                .foregroundStyle(Theme.Colors.accent)
+            averageRow(label: "Variant", count: comparison.variantSampleSize,
+                       average: comparison.variantAverage, tint: Theme.Colors.accent)
+            averageRow(label: "Baseline", count: comparison.baselineSampleSize,
+                       average: comparison.baselineAverage, tint: Theme.Colors.textSecondary)
         }
-        .padding(Theme.Spacing.md)
-        .background(Theme.Colors.surfaceRaised)
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.CornerRadius.large, style: .continuous)
-                .strokeBorder(Theme.Colors.border.opacity(0.6), lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Theme.CornerRadius.large, style: .continuous))
+        .ledgerRow()
     }
 
-    private var deltaTint: Color {
-        comparison.trend == .higher ? Theme.Colors.accent : Theme.Colors.accentSecondary
+    private func averageRow(label: String, count: Int, average: Double, tint: Color) -> some View {
+        let largest = max(comparison.variantAverage, comparison.baselineAverage)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(spacing: Theme.Spacing.xs))
+        return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            layout {
+                Text("\(label) · \(SharedFormatters.count(count, "session"))")
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                Text(formattedValue(average, kind: comparison.kind))
+                    .font(Theme.Typography.footnoteBold)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Colors.textPrimary)
+            }
+            if largest > 0, min(comparison.variantAverage, comparison.baselineAverage) >= 0 {
+                ProgressView(value: average, total: largest)
+                    .tint(tint)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func formattedValue(_ value: Double, kind: WorkoutVariantMetricKind) -> String {
@@ -219,11 +206,6 @@ struct WorkoutVariantMetricRow: View {
             return SharedFormatters.durationMinutes(value)
         }
     }
-}
-
-private func primarySummary(for differences: [WorkoutVariantDifferenceInsight]) -> String {
-    guard let first = differences.first else { return "Not enough history yet." }
-    return primarySummary(for: first.evidence)
 }
 
 private func primarySummary(for evidence: [WorkoutVariantMetricComparison]) -> String {
@@ -344,15 +326,6 @@ private func friendlyMetricName(for comparison: WorkoutVariantMetricComparison) 
         return "Set count"
     case .durationMinutes:
         return "Session length"
-    }
-}
-
-private func effectLine(for comparison: WorkoutVariantMetricComparison) -> String {
-    switch comparison.kind {
-    case .durationMinutes:
-        return "Usually \(durationWord(for: comparison))."
-    default:
-        return "Usually \(magnitudeWords(for: comparison))."
     }
 }
 

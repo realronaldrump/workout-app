@@ -7,6 +7,8 @@ struct ExerciseListView: View {
     @EnvironmentObject var annotationsManager: WorkoutAnnotationsManager
     @EnvironmentObject var gymProfilesManager: GymProfilesManager
     @State private var searchText = ""
+    @State private var selectedMuscle: MuscleTag?
+    @State private var availableMuscles: [MuscleTag] = []
     @State private var sortOrder = SortOrder.alphabetical
     @State private var selectedExercise: ExerciseSelection?
     @State private var selectedExerciseMetric: ExerciseDirectoryMetricSelection?
@@ -18,6 +20,11 @@ struct ExerciseListView: View {
     @State private var cachedNonFavoriteExerciseRows: [(name: String, stats: ExerciseStats)] = []
     @State private var cachedFavoriteRollupNames: Set<String> = []
     @AppStorage("favoriteExercises") private var favoriteExercisesData: String = "[]"
+
+    init(dataManager: WorkoutDataManager, muscle: MuscleTag? = nil) {
+        self.dataManager = dataManager
+        _selectedMuscle = State(initialValue: muscle)
+    }
 
     private struct ExerciseDirectoryMetricSelection: Identifiable, Hashable {
         let exerciseName: String
@@ -64,7 +71,10 @@ struct ExerciseListView: View {
         let resolver = relationshipManager.resolverSnapshot()
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let filtered = dataManager.exerciseSummaries().filter { exercise in
-            query.isEmpty ||
+            if let selectedMuscle, !metadataManager.resolvedTags(for: exercise.name).contains(selectedMuscle) {
+                return false
+            }
+            return query.isEmpty ||
                 exercise.name.localizedCaseInsensitiveContains(query) ||
                 resolver.children(of: exercise.name).contains {
                     $0.exerciseName.localizedCaseInsensitiveContains(query)
@@ -99,6 +109,13 @@ struct ExerciseListView: View {
             names.insert(child.exerciseName)
         }
         return names
+    }
+
+    private func refreshMuscles() {
+        let tags = dataManager.exerciseSummaries().flatMap { metadataManager.resolvedTags(for: $0.name) }
+        availableMuscles = Set(tags).sorted {
+            $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
+        }
     }
 
     private func refreshExercises(favorites: Set<String>? = nil) {
@@ -163,6 +180,7 @@ struct ExerciseListView: View {
             .onAppear {
                 let favorites = Self.decodeFavoriteExercises(favoriteExercisesData)
                 cachedFavoriteExercises = favorites
+                refreshMuscles()
                 refreshExercises(favorites: favorites)
             }
             .onChange(of: searchText) { _, _ in
@@ -171,11 +189,21 @@ struct ExerciseListView: View {
             .onChange(of: sortOrder) { _, _ in
                 refreshExercises()
             }
+            .onChange(of: selectedMuscle) { _, _ in
+                Haptics.selection()
+                refreshExercises()
+            }
+            .onChange(of: metadataManager.muscleAssignmentOverrides) { _, _ in
+                refreshMuscles()
+                refreshExercises()
+            }
             .onChange(of: dataManager.workouts) { _, _ in
+                refreshMuscles()
                 refreshExercises()
             }
             .onChange(of: relationshipManager.relationships) { _, _ in
                 dataManager.refreshExerciseIdentityDerivedState()
+                refreshMuscles()
                 refreshExercises()
             }
             .onChange(of: favoriteExercisesData) { _, newValue in
@@ -195,16 +223,40 @@ struct ExerciseListView: View {
             AdaptiveBackground()
 
             VStack(spacing: Theme.Spacing.sm) {
-                searchField
-                    .padding(.horizontal, Theme.Layout.screenGutter)
-                    .padding(.top, Theme.Spacing.sm)
+                HStack(spacing: Theme.Spacing.sm) {
+                    searchField
+                    muscleMenu
+                }
+                .padding(.horizontal, Theme.Layout.screenGutter)
+                .padding(.top, Theme.Spacing.sm)
 
                 sortChips
                     .padding(.horizontal, Theme.Layout.screenGutter)
 
                 ScrollView(showsIndicators: false) {
                     LazyVStack(spacing: 0) {
-                        if !cachedExercises.isEmpty {
+                        if let selectedMuscle {
+                            Button {
+                                self.selectedMuscle = nil
+                            } label: {
+                                HStack(spacing: Theme.Spacing.sm) {
+                                    Circle().fill(selectedMuscle.tint).frame(width: 9, height: 9)
+                                    Text(selectedMuscle.displayName)
+                                        .font(Theme.Typography.headline)
+                                    Text(SharedFormatters.count(cachedExercises.count, "exercise"))
+                                        .font(Theme.Typography.caption)
+                                        .foregroundStyle(Theme.Colors.textSecondary)
+                                    Spacer()
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(Theme.Colors.textSecondary)
+                                }
+                                .frame(minHeight: Theme.Layout.minimumTapTarget)
+                                .contentShape(.rect)
+                            }
+                            .buttonStyle(AppInteractionButtonStyle())
+                            .accessibilityLabel("Clear \(selectedMuscle.displayName) filter")
+                            .accessibilityValue(directorySummary)
+                        } else if !cachedExercises.isEmpty {
                             Text(directorySummary)
                                 .font(Theme.Typography.subheadline)
                                 .foregroundStyle(Theme.Colors.textSecondary)
@@ -234,27 +286,29 @@ struct ExerciseListView: View {
             }
 
             if !cachedNonFavoriteExerciseRows.isEmpty {
-                exerciseSectionLabel("Everything else", topPadding: Theme.Spacing.xl)
+                exerciseSectionLabel("Other exercises", topPadding: Theme.Spacing.xl)
             }
         }
 
         if cachedExercises.isEmpty {
             VStack(spacing: Theme.Spacing.md) {
+                let hasFilters = selectedMuscle != nil || !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 EmptyStateCard(
-                    title: searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    title: !hasFilters
                         ? "No exercises yet" : "No matching exercises",
-                    message: searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    message: !hasFilters
                         ? "Log a workout and every exercise in it shows up here with its records."
-                        : "Try another name, or clear the search."
+                        : "Try another name or a different muscle group."
                 )
 
-                if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if !hasFilters {
                     AppPrimaryButton(title: "Start workout") {
                         quickStartExercise = nil
                         showingQuickStart = true
                     }
                 } else {
-                    AppPillButton(title: "Clear search", systemImage: "xmark", variant: .neutral) {
+                    AppPillButton(title: "Clear filters", systemImage: "xmark", variant: .neutral) {
+                        selectedMuscle = nil
                         searchText = ""
                     }
                 }
@@ -320,6 +374,30 @@ struct ExerciseListView: View {
         return "\(total), \(favorites) favorite\(favorites == 1 ? "" : "s")"
     }
 
+    private var muscleMenu: some View {
+        Menu {
+            Picker("Muscle group", selection: $selectedMuscle) {
+                Text("All muscles").tag(MuscleTag?.none)
+                if let selectedMuscle, !availableMuscles.contains(selectedMuscle) {
+                    Text(selectedMuscle.displayName).tag(Optional(selectedMuscle))
+                }
+                ForEach(availableMuscles) { tag in
+                    Text(tag.displayName).tag(Optional(tag))
+                }
+            }
+        } label: {
+            Image(systemName: selectedMuscle == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                .font(Theme.Iconography.title3Strong)
+                .foregroundStyle(Theme.Colors.accent)
+                .frame(width: 48, height: 48)
+                .softCard(cornerRadius: 24)
+        }
+        .disabled(availableMuscles.isEmpty && selectedMuscle == nil)
+        .accessibilityLabel("Filter by muscle")
+        .accessibilityValue(selectedMuscle?.displayName ?? "All muscles")
+        .accessibilityIdentifier("exercise-muscle-filter")
+    }
+
     private var searchField: some View {
         HStack(spacing: Theme.Spacing.sm) {
             Image(systemName: "magnifyingglass")
@@ -331,7 +409,7 @@ struct ExerciseListView: View {
                 .disableAutocorrection(true)
                 .font(Theme.Typography.callout)
                 .foregroundStyle(Theme.Colors.textPrimary)
-                .tint(Theme.Colors.textPrimary)
+                .tint(Theme.Colors.accent)
 
             if !searchText.isEmpty {
                 Button {
@@ -349,7 +427,7 @@ struct ExerciseListView: View {
         }
         .padding(.horizontal, Theme.Spacing.lg)
         .frame(minHeight: 48)
-        .background(Capsule(style: .continuous).fill(Theme.Colors.panelStrong))
+        .softCard(cornerRadius: 24)
     }
 
     private func exerciseRow(
@@ -359,7 +437,8 @@ struct ExerciseListView: View {
             ExerciseRowView(
                 name: exercise.name,
                 stats: exercise.stats,
-                showsCard: false,
+                showsVolume: sortOrder == .volume,
+                isFavorite: isFavoriteRollup(exercise.name),
                 supportsSessionVolume: supportsSessionVolume(
                     exerciseName: exercise.name,
                     stats: exercise.stats
@@ -469,7 +548,8 @@ struct ExerciseRowView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let name: String
     let stats: ExerciseStats
-    var showsCard: Bool = true
+    let showsVolume: Bool
+    let isFavorite: Bool
     let supportsSessionVolume: Bool
     var primaryMuscle: MuscleTag?
     let onOpen: () -> Void
@@ -492,50 +572,75 @@ struct ExerciseRowView: View {
         if let lastDate = stats.lastPerformed {
             parts.append(relativeDateString(for: lastDate))
         }
-        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     var body: some View {
-        Button(action: onOpen) {
-            HStack(spacing: Theme.Spacing.md) {
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(tint)
-                    .frame(width: 5, height: 34)
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name)
-                        .font(Theme.Typography.headline)
-                        .foregroundColor(Theme.Colors.textPrimary)
-                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                        .multilineTextAlignment(.leading)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
+        layout {
+            Button(action: onOpen) {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if isFavorite {
+                            Image(systemName: "star.fill")
+                                .font(Theme.Iconography.small)
+                                .foregroundStyle(Theme.Colors.gold)
+                                .accessibilityLabel("Favorite")
+                        }
+                        Text(name)
+                            .font(Theme.Typography.headline)
+                            .foregroundStyle(Theme.Colors.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
 
                     if let detailLine {
-                        Text(detailLine)
-                            .font(Theme.Typography.subheadline)
-                            .foregroundColor(Theme.Colors.textSecondary)
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            if primaryMuscle != nil {
+                                Circle().fill(tint).frame(width: 8, height: 8)
+                                    .accessibilityHidden(true)
+                            }
+                            Text(detailLine)
+                                .font(Theme.Typography.caption)
+                                .foregroundStyle(Theme.Colors.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: Theme.Layout.minimumTapTarget, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .buttonStyle(PressableCardButtonStyle())
+            .accessibilityHint("Opens exercise details.")
+            .accessibilityIdentifier("exercise-row-\(name)")
 
-                Spacer(minLength: Theme.Spacing.sm)
-
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text("\(stats.frequency)")
+            let volume = showsVolume && supportsSessionVolume
+            Button {
+                Haptics.selection()
+                onMetricTap(volume ? .sessionVolume : .sessions, volume ? .total : .overview)
+            } label: {
+                let metricLayout = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+                    : AnyLayout(VStackLayout(alignment: .trailing, spacing: 0))
+                metricLayout {
+                    Text(volume ? SharedFormatters.volumeWithUnit(stats.totalVolume) : "\(stats.frequency)")
                         .font(Theme.Typography.numberSmall)
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                    Text(stats.frequency == 1 ? "session" : "sessions")
+                        .foregroundStyle(Theme.Colors.accent)
+                        .contentTransition(.numericText())
+                    Text(volume ? "volume" : (stats.frequency == 1 ? "session" : "sessions"))
                         .font(Theme.Typography.caption2)
                         .foregroundStyle(Theme.Colors.textSecondary)
                 }
-                .accessibilityElement(children: .combine)
+                .frame(minWidth: Theme.Layout.minimumTapTarget, minHeight: Theme.Layout.minimumTapTarget, alignment: .trailing)
+                .contentShape(.rect)
             }
-            .padding(.vertical, Theme.Spacing.md)
-            .contentShape(.rect)
+            .buttonStyle(AppInteractionButtonStyle())
+            .accessibilityHint("Opens \(name) \(volume ? "volume" : "session") history.")
+            .accessibilityIdentifier("exercise-metric-\(name)")
         }
-        .buttonStyle(PressableCardButtonStyle())
-        .accessibilityHint("Opens exercise details.")
-        .accessibilityIdentifier("exercise-row-\(name)")
+        .padding(.vertical, Theme.Spacing.md)
     }
 
     private func relativeDateString(for date: Date) -> String {

@@ -19,7 +19,7 @@ struct MetricMiniChart: View {
     private var chartDomain: ClosedRange<Date> {
         guard let first = analysis.samples.first?.date,
               let last = analysis.samples.last?.date,
-              first < last else {
+              first <= last else {
             let now = Date()
             return now.addingTimeInterval(-86_400)...now
         }
@@ -52,32 +52,36 @@ struct MetricMiniChart: View {
             case .ribbon:
                 ForEach(render.points) { point in
                     AreaMark(
-                        x: .value("Date", point.date),
+                        x: .value("Date", point.date, unit: .day),
                         yStart: .value("Floor", render.yDomain.lowerBound),
                         yEnd: .value("Value", point.value)
                     )
                     .foregroundStyle(
-                        LinearGradient(
-                            colors: [metric.accentColor.opacity(0.1), metric.accentColor.opacity(0.1)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
+                        chartAreaGradient(metric.accentColor)
                     )
                     .interpolationMethod(.monotone)
                 }
 
                 ForEach(render.points) { point in
                     LineMark(
-                        x: .value("Date", point.date),
+                        x: .value("Date", point.date, unit: .day),
                         y: .value("Value", point.value)
                     )
                     .foregroundStyle(metric.accentColor)
                     .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
                     .interpolationMethod(.monotone)
                 }
+                if let latest = render.points.last {
+                    PointMark(
+                        x: .value("Date", latest.date, unit: .day),
+                        y: .value("Value", latest.value)
+                    )
+                    .foregroundStyle(metric.accentColor)
+                    .symbolSize(32)
+                }
             }
         }
-        .chartXScale(domain: chartDomain)
+        .chartXScale(domain: render.plotDomain, range: .plotDimension(padding: 4))
         .chartYScale(domain: render.yDomain)
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)

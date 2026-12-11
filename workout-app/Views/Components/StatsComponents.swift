@@ -2,9 +2,8 @@ import SwiftUI
 
 // MARK: - Page Header
 
-/// Header for analytics screens: the title in the display face and one line of
-/// context. `eyebrow` and `systemImage` are kept for call sites but no longer drawn;
-/// the navigation bar already says where you are.
+/// A context line distinguishes pages that share a title, such as a workout's
+/// session and health breakdowns. Skip it when the title already says the same thing.
 struct StatsPageHeader<Trailing: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let eyebrow: String
@@ -20,6 +19,19 @@ struct StatsPageHeader<Trailing: View>: View {
             : AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Spacing.md))
         layout {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                if !eyebrow.isEmpty, !title.localizedCaseInsensitiveContains(eyebrow) {
+                    HStack(spacing: 6) {
+                        if let systemImage {
+                            Image(systemName: systemImage)
+                                .accessibilityHidden(true)
+                        }
+                        Text(eyebrow)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(Theme.Typography.footnoteStrong)
+                    .foregroundStyle(Theme.Colors.accent)
+                }
+
                 HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
                     Text(title)
                         .font(Theme.Typography.displayHeroCompact)
@@ -62,7 +74,7 @@ extension StatsPageHeader where Trailing == EmptyView {
 
 extension EnvironmentValues {
     /// Set by `collapsingTitle(_:)` so the page's display title can report when it scrolls away.
-    @Entry var pageTitleVisibilityChanged: ((Bool) -> Void)?
+    @Entry var pageTitleVisibility: Binding<Bool>?
 }
 
 extension View {
@@ -84,26 +96,29 @@ private struct CollapsingTitleModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .environment(\.pageTitleVisibilityChanged, { pageTitleIsVisible = $0 })
+            .environment(\.pageTitleVisibility, $pageTitleIsVisible)
             .navigationTitle(pageTitleIsVisible ? "" : title)
             .navigationBarTitleDisplayMode(.inline)
     }
 }
 
 private struct PageTitleAnchorModifier: ViewModifier {
-    @Environment(\.pageTitleVisibilityChanged) private var visibilityChanged
+    @Environment(\.pageTitleVisibility) private var visibility
 
     func body(content: Content) -> some View {
-        content.onScrollVisibilityChange(threshold: 0.5) { visibilityChanged?($0) }
+        content.onScrollVisibilityChange(threshold: 0.5) { isVisible in
+            guard let visibility, visibility.wrappedValue != isVisible else { return }
+            visibility.wrappedValue = isVisible
+        }
     }
 }
 
 // MARK: - Stat Chip Chrome
 
-/// Shared chrome for the small number chips on analytics screens: a flat inset
-/// surface with a short leading mark carrying the identity color, like a plate seen
-/// edge-on. Rows of numbers read as one calm set instead of a rainbow of boxes.
+/// Keep related numbers on a common tonal surface. Selection gets a stronger
+/// outline as well as a change of fill, including under Increase Contrast.
 struct StatChipChrome: ViewModifier {
+    @Environment(\.colorSchemeContrast) private var contrast
     let tint: Color
     var isSelected = false
     var cornerRadius: CGFloat = Theme.CornerRadius.medium
@@ -111,18 +126,15 @@ struct StatChipChrome: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
-            .background(shape.fill(Theme.Colors.surfaceRaised))
-            .overlay(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                    .fill(tint)
-                    .frame(width: 4)
-                    .padding(.vertical, Theme.Spacing.sm)
-                    .accessibilityHidden(true)
+            .background {
+                shape.fill(Theme.Colors.surfaceRaised)
+                shape.fill(tint.opacity(isSelected ? 0.12 : 0.025))
             }
             .overlay {
-                if isSelected {
-                    shape.strokeBorder(Theme.Colors.ink, lineWidth: 2)
-                }
+                shape.strokeBorder(
+                    isSelected ? Theme.Colors.accent : (contrast == .increased ? Theme.Colors.textSecondary : Theme.Colors.rule.opacity(0.6)),
+                    lineWidth: isSelected ? 2 : (contrast == .increased ? 1.5 : 0.5)
+                )
             }
     }
 }
@@ -173,8 +185,8 @@ struct SectionJumpBar: View {
                 }
             }
         }
-        .background(Capsule().fill(Theme.Colors.panel))
         .clipShape(Capsule())
+        .softCard(cornerRadius: Theme.CornerRadius.pill)
         .animation(reduceMotion ? nil : .snappy, value: activeID)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Jump to section")
@@ -196,7 +208,7 @@ struct SectionJumpBar: View {
                 .background {
                     if isActive {
                         Capsule()
-                            .fill(Theme.Colors.accent)
+                            .fill(Theme.accentGradient)
                             .matchedGeometryEffect(id: "active-section", in: namespace)
                     }
                 }

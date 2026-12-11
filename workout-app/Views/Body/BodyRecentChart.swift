@@ -8,9 +8,53 @@ struct BodyRecentChart: View {
     let rate: BodyRate?
     let calendar: Calendar
 
+    @State private var selectedID: Int?
+
+    private var selected: BodyTrendDay? {
+        days.first { $0.id == selectedID }
+    }
+
     var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            plot
+            if let selected, let reading = selected.reading {
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs) {
+                    Text(BodyFormat.weekdayDate(selected.day, calendar: calendar))
+                    Spacer(minLength: 0)
+                    Text(BodyFormat.weight(reading))
+                        .monospacedDigit()
+                        .foregroundStyle(BodyFormat.weightTint)
+                }
+                .font(Theme.Typography.footnoteStrong)
+                .foregroundStyle(Theme.Colors.textPrimary)
+            } else {
+                Label("Tap or drag to inspect a weigh-in", systemImage: "hand.draw")
+                    .font(Theme.Typography.footnote)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Weight trend chart")
+        .accessibilityValue(accessibilityValue)
+        .accessibilityIdentifier("body-weight-chart")
+        .accessibilityAdjustableAction { direction in
+            guard !days.isEmpty else { return }
+            let index = days.firstIndex { $0.id == selectedID } ?? days.count
+            let next = min(max(index + (direction == .increment ? 1 : -1), 0), days.count - 1)
+            selectedID = days[next].id
+        }
+        .onChange(of: days) { _, _ in selectedID = nil }
+    }
+
+    private var accessibilityValue: String {
+        let count = SharedFormatters.count(days.count, "weigh-in")
+        guard let selected, let reading = selected.reading else { return count }
+        return "\(count). \(BodyFormat.weekdayDate(selected.day)), \(BodyFormat.weight(reading))"
+    }
+
+    private var plot: some View {
         let weightDomain = weightDomain
-        Chart {
+        return Chart {
             if let line = trendLine {
                 ForEach(line) { point in
                     AreaMark(
@@ -44,6 +88,18 @@ struct BodyRecentChart: View {
                     .symbolSize(55)
                     .foregroundStyle(BodyFormat.weightTint)
             }
+            if let selected, let reading = selected.reading {
+                RuleMark(x: .value("Selected date", selected.day))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .foregroundStyle(BodyFormat.weightTint.opacity(0.65))
+                PointMark(x: .value("Date", selected.day), y: .value("Selected weight", reading))
+                    .symbol {
+                        Circle()
+                            .fill(BodyFormat.weightTint)
+                            .overlay(Circle().strokeBorder(Theme.Colors.panel, lineWidth: 2))
+                            .frame(width: 13, height: 13)
+                    }
+            }
         }
         .chartXScale(domain: domain, range: .plotDimension(startPadding: 5, endPadding: 5))
         .chartYScale(domain: weightDomain)
@@ -62,11 +118,34 @@ struct BodyRecentChart: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
             }
         }
-        .frame(height: 151)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Weight trend chart")
-        .accessibilityValue(SharedFormatters.count(days.count, "weigh-in"))
-        .accessibilityIdentifier("body-weight-chart")
+        .frame(height: 144)
+        .chartOverlay { proxy in
+            GeometryReader { geometry in
+                if let frame = proxy.plotFrame {
+                    let rect = geometry[frame]
+                    Color.clear
+                        .contentShape(.rect)
+                        .simultaneousGesture(SpatialTapGesture().onEnded { value in
+                            select(x: value.location.x - rect.minX, proxy: proxy, toggle: true)
+                        })
+                        .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { value in
+                            guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                            select(x: value.location.x - rect.minX, proxy: proxy, toggle: false)
+                        })
+                }
+            }
+        }
+    }
+
+    private func select(x: CGFloat, proxy: ChartProxy, toggle: Bool) {
+        guard let date: Date = proxy.value(atX: x),
+              let nearest = days.min(by: {
+                  abs($0.day.timeIntervalSince(date)) < abs($1.day.timeIntervalSince(date))
+              }) else { return }
+        let next = toggle && nearest.id == selectedID ? nil : nearest.id
+        guard next != selectedID else { return }
+        selectedID = next
+        Haptics.selection()
     }
 
     private var trendLine: [TimeSeriesPoint]? {

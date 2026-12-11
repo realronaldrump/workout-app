@@ -57,7 +57,8 @@ struct ExerciseRangeBreakdown: View {
         let label: String
         let title: String
         let detail: String
-        let count: Int
+        let setCount: Int
+        var hasSets: Bool { setCount > 0 }
         let percent: Double
         let tint: Color
     }
@@ -86,42 +87,42 @@ struct ExerciseRangeBreakdown: View {
             RepRangeDescriptor(
                 label: "1–3",
                 range: 1...3,
-                tint: Theme.Colors.ink,
+                tint: Theme.Colors.accent,
                 title: "Peak strength",
                 detail: "Near-maximal triples and singles"
             ),
             RepRangeDescriptor(
                 label: "4–6",
                 range: 4...6,
-                tint: Theme.Colors.ink.opacity(0.8),
+                tint: Theme.Colors.accent.opacity(0.8),
                 title: "Strength",
                 detail: "Heavy working sets"
             ),
             RepRangeDescriptor(
                 label: "7–10",
                 range: 7...10,
-                tint: Theme.Colors.ink.opacity(0.62),
+                tint: Theme.Colors.accent.opacity(0.62),
                 title: "Growth",
                 detail: "Classic hypertrophy zone"
             ),
             RepRangeDescriptor(
                 label: "11–15",
                 range: 11...15,
-                tint: Theme.Colors.ink.opacity(0.46),
+                tint: Theme.Colors.accent.opacity(0.46),
                 title: "Volume",
                 detail: "Longer tension-focused sets"
             ),
             RepRangeDescriptor(
                 label: "16–20",
                 range: 16...20,
-                tint: Theme.Colors.ink.opacity(0.32),
+                tint: Theme.Colors.accent.opacity(0.32),
                 title: "Endurance",
                 detail: "High-rep conditioning work"
             ),
             RepRangeDescriptor(
                 label: "21+",
                 range: 21...Int.max,
-                tint: Theme.Colors.ink.opacity(0.2),
+                tint: Theme.Colors.accent.opacity(0.2),
                 title: "Burnout",
                 detail: "Finishers and metabolic sets"
             )
@@ -133,35 +134,35 @@ struct ExerciseRangeBreakdown: View {
             IntensityZoneDescriptor(
                 label: "<50%",
                 range: 0.0...0.5,
-                tint: Theme.Colors.ink.opacity(0.2),
+                tint: Theme.Colors.accent.opacity(0.2),
                 title: "Primer",
                 detail: "Warm-up or technique emphasis"
             ),
             IntensityZoneDescriptor(
                 label: "50–65%",
                 range: 0.5...0.65,
-                tint: Theme.Colors.ink.opacity(0.36),
+                tint: Theme.Colors.accent.opacity(0.36),
                 title: "Base",
                 detail: "Light to moderate loads"
             ),
             IntensityZoneDescriptor(
                 label: "65–75%",
                 range: 0.65...0.75,
-                tint: Theme.Colors.ink.opacity(0.55),
+                tint: Theme.Colors.accent.opacity(0.55),
                 title: "Build",
                 detail: "Moderate loads, more total reps"
             ),
             IntensityZoneDescriptor(
                 label: "75–85%",
                 range: 0.75...0.85,
-                tint: Theme.Colors.ink.opacity(0.78),
+                tint: Theme.Colors.accent.opacity(0.78),
                 title: "Working",
                 detail: "Heavy sets short of max effort"
             ),
             IntensityZoneDescriptor(
                 label: "85%+",
                 range: 0.85...Double.greatestFiniteMagnitude,
-                tint: Theme.Colors.ink,
+                tint: Theme.Colors.accent,
                 title: "Peak",
                 detail: "Near-limit effort"
             )
@@ -282,7 +283,7 @@ struct ExerciseRangeBreakdown: View {
                 label: descriptor.label,
                 title: descriptor.title,
                 detail: descriptor.detail,
-                count: bucket.count,
+                setCount: bucket.count,
                 percent: bucket.percent,
                 tint: bucket.tint
             )
@@ -296,7 +297,7 @@ struct ExerciseRangeBreakdown: View {
                 label: descriptor.label,
                 title: descriptor.title,
                 detail: descriptor.detail,
-                count: bucket.count,
+                setCount: bucket.count,
                 percent: bucket.percent,
                 tint: bucket.tint
             )
@@ -319,19 +320,19 @@ struct ExerciseRangeBreakdown: View {
 
     private var dominantRepBucket: BreakdownBucket? {
         repDisplayBuckets.max { lhs, rhs in
-            if lhs.count == rhs.count {
+            if lhs.setCount == rhs.setCount {
                 return lhs.percent < rhs.percent
             }
-            return lhs.count < rhs.count
+            return lhs.setCount < rhs.setCount
         }
     }
 
     private var dominantIntensityBucket: BreakdownBucket? {
         intensityDisplayBuckets.max { lhs, rhs in
-            if lhs.count == rhs.count {
+            if lhs.setCount == rhs.setCount {
                 return lhs.percent < rhs.percent
             }
-            return lhs.count < rhs.count
+            return lhs.setCount < rhs.setCount
         }
     }
 
@@ -510,11 +511,13 @@ struct ExerciseRangeBreakdown: View {
                 }
             }
 
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xl) {
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.md))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Theme.Spacing.xl))
+            layout {
                 ForEach(metrics) { metric in
                     DisplayStat(value: metric.value, label: metric.label, valueFont: Theme.Typography.numberSmall)
                 }
-                Spacer(minLength: 0)
             }
 
             DistributionStrip(buckets: buckets)
@@ -523,24 +526,31 @@ struct ExerciseRangeBreakdown: View {
 
             VStack(spacing: 0) {
                 ForEach(Array(buckets.enumerated()), id: \.element.id) { index, bucket in
-                    bucketRow(bucket, showsRule: index < buckets.count - 1)
+                    bucketRow(bucket, showsRule: index > 0)
                 }
             }
         }
+        .padding(Theme.Spacing.md)
+        .softCard()
     }
 
     private func bucketRow(_ bucket: BreakdownBucket, showsRule: Bool) -> some View {
-        HStack(alignment: .center, spacing: Theme.Spacing.md) {
-            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(bucket.count > 0 ? bucket.tint : Theme.Colors.rule)
-                .frame(width: 6, height: 22)
-                .accessibilityHidden(true)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
+            : AnyLayout(HStackLayout(spacing: Theme.Spacing.md))
+        return layout {
+            if !dynamicTypeSize.isAccessibilitySize {
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(bucket.hasSets ? bucket.tint : Theme.Colors.rule)
+                    .frame(width: 6, height: 22)
+                    .accessibilityHidden(true)
+            }
 
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
                     Text(bucket.title)
                         .font(Theme.Typography.headline)
-                        .foregroundStyle(bucket.count > 0 ? Theme.Colors.textPrimary : Theme.Colors.textTertiary)
+                        .foregroundStyle(bucket.hasSets ? Theme.Colors.textPrimary : Theme.Colors.textTertiary)
                     Text(bucket.label)
                         .font(Theme.Typography.subheadline)
                         .monospacedDigit()
@@ -552,13 +562,13 @@ struct ExerciseRangeBreakdown: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Spacer(minLength: Theme.Spacing.sm)
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: Theme.Spacing.sm) }
 
-            VStack(alignment: .trailing, spacing: 1) {
+            VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 1) {
                 Text(percentText(bucket.percent))
                     .font(Theme.Typography.numberSmall)
-                    .foregroundStyle(bucket.count > 0 ? Theme.Colors.textPrimary : Theme.Colors.textTertiary)
-                Text(SharedFormatters.count(bucket.count, "set"))
+                    .foregroundStyle(bucket.hasSets ? Theme.Colors.textPrimary : Theme.Colors.textTertiary)
+                Text(SharedFormatters.count(bucket.setCount, "set"))
                     .font(Theme.Typography.caption)
                     .monospacedDigit()
                     .foregroundStyle(Theme.Colors.textSecondary)
@@ -566,7 +576,7 @@ struct ExerciseRangeBreakdown: View {
         }
         .ledgerRow(showsRule: showsRule, verticalPadding: Theme.Spacing.sm)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(bucket.title), \(bucket.label): \(SharedFormatters.count(bucket.count, "set")), \(percentText(bucket.percent))")
+        .accessibilityLabel("\(bucket.title), \(bucket.label): \(SharedFormatters.count(bucket.setCount, "set")), \(percentText(bucket.percent))")
     }
 
     private func percentText(_ value: Double) -> String {
@@ -583,14 +593,14 @@ private struct DistributionStrip: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let filled = buckets.filter { $0.count > 0 }
+            let filled = buckets.filter(\.hasSets)
             let spacing: CGFloat = 2
             let available = max(proxy.size.width - spacing * CGFloat(max(filled.count - 1, 0)), 0)
             HStack(spacing: spacing) {
                 ForEach(filled) { bucket in
                     Rectangle()
                         .fill(bucket.tint)
-                        .frame(width: max(available * bucket.percent, 3))
+                        .frame(width: available * bucket.percent)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))

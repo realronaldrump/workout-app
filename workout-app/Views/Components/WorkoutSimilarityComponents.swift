@@ -12,11 +12,11 @@ struct WorkoutSimilaritySection: View {
             )
 
             if let bestMatch = review.bestMatch {
-                MetricTileButton(chevronPlacement: .none, action: {
-                    onCompare(bestMatch)
-                }) {
-                    WorkoutSimilarityBestMatchCard(match: bestMatch)
-                }
+                MetricTileButton(
+                    chevronPlacement: .none,
+                    action: { onCompare(bestMatch) },
+                    content: { WorkoutSimilarityBestMatchCard(match: bestMatch) }
+                )
             } else {
                 WorkoutSimilarityEmptyState()
             }
@@ -42,6 +42,7 @@ struct WorkoutSimilaritySection: View {
 
 private struct WorkoutSimilarityBestMatchCard: View {
     let match: WorkoutSimilarityMatch
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
@@ -57,19 +58,17 @@ private struct WorkoutSimilarityBestMatchCard: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
             }
 
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xl) {
-                DisplayStat(value: "\(match.sharedExerciseCount)", label: "shared", valueFont: Theme.Typography.numberSmall)
-                DisplayStat(value: "\(match.samePositionCount)", label: "same spot", valueFont: Theme.Typography.numberSmall)
-                DisplayStat(value: "\(match.priorExerciseCount)", label: "exercises", valueFont: Theme.Typography.numberSmall)
-                Spacer(minLength: 0)
-                HStack(spacing: 3) {
-                    Text("Compare")
-                        .font(Theme.Typography.subheadlineStrong)
-                    Image(systemName: "chevron.right")
-                        .font(Theme.Typography.microLabel)
-                }
-                .foregroundStyle(Theme.Colors.textPrimary)
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.sm))
+                : AnyLayout(StatColumns())
+            layout {
+                DisplayStat(value: "\(match.sharedExerciseCount)", label: "shared", tint: Theme.Colors.accent)
+                DisplayStat(value: "\(match.samePositionCount)", label: "same position")
+                DisplayStat(value: "\(match.priorExerciseCount)", label: "prior exercises")
             }
+            Label("Compare sessions", systemImage: "arrow.left.arrow.right")
+                .font(Theme.Typography.subheadlineStrong)
+                .foregroundStyle(Theme.Colors.accent)
         }
         .padding(Theme.Spacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -91,11 +90,11 @@ private struct WorkoutSimilarityMatchList: View {
 
             VStack(spacing: 0) {
                 ForEach(matches) { match in
-                    MetricTileButton(chevronPlacement: .none, action: {
-                        onCompare(match)
-                    }) {
-                        WorkoutSimilarityMatchRow(match: match)
-                    }
+                    MetricTileButton(
+                        chevronPlacement: .none,
+                        action: { onCompare(match) },
+                        content: { WorkoutSimilarityMatchRow(match: match) }
+                    )
                 }
             }
         }
@@ -104,9 +103,13 @@ private struct WorkoutSimilarityMatchList: View {
 
 private struct WorkoutSimilarityMatchRow: View {
     let match: WorkoutSimilarityMatch
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.md) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
+            : AnyLayout(HStackLayout(spacing: Theme.Spacing.md))
+        layout {
             VStack(alignment: .leading, spacing: 2) {
                 Text(match.priorWorkoutDate.formatted(date: .abbreviated, time: .shortened))
                     .font(Theme.Typography.headline)
@@ -117,12 +120,10 @@ private struct WorkoutSimilarityMatchRow: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
             }
 
-            Spacer()
-
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
             Text("Compare")
                 .font(Theme.Typography.subheadlineStrong)
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .underline()
+                .foregroundStyle(Theme.Colors.accent)
         }
         .ledgerRow()
     }

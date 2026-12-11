@@ -18,34 +18,26 @@ struct ActiveSessionBar: View {
                     if case .failed = sessionManager.draftSaveState {
                         Text("Save needs attention")
                             .font(Theme.Typography.captionBold)
-                            .foregroundStyle(Theme.Colors.plateYellow)
+                            .foregroundStyle(Theme.Colors.error)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if dynamicTypeSize.isAccessibilitySize {
                         HStack(spacing: Theme.Spacing.sm) {
                             Text("Resume workout")
                                 .font(Theme.Typography.subheadlineBold)
-                                .foregroundStyle(Theme.Colors.onAccent)
+                                .foregroundStyle(Theme.Colors.accent)
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 0)
                             Image(systemName: "chevron.up")
                                 .font(Theme.Iconography.mediumStrong)
-                                .foregroundStyle(Theme.Colors.onAccent)
+                                .foregroundStyle(Theme.Colors.accent)
                                 .accessibilityHidden(true)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     } else {
                         ViewThatFits(in: .horizontal) {
-                            expandedLabel(
-                                for: session,
-                                exerciseCount: exerciseCount,
-                                setCount: setCount
-                            )
-                            compactLabel(
-                                for: session,
-                                exerciseCount: exerciseCount,
-                                setCount: setCount
-                            )
+                            sessionLabel(session, exerciseCount: exerciseCount, setCount: setCount, compact: false)
+                            sessionLabel(session, exerciseCount: exerciseCount, setCount: setCount, compact: true)
                         }
                     }
                 }
@@ -53,10 +45,7 @@ struct ActiveSessionBar: View {
                 .padding(.vertical, Theme.Spacing.sm)
                 .frame(maxWidth: .infinity, minHeight: 56)
                 .contentShape(.rect)
-                .background(
-                    RoundedRectangle(cornerRadius: Theme.CornerRadius.large, style: .continuous)
-                        .fill(Theme.Colors.ink)
-                )
+                .softCard(cornerRadius: Theme.CornerRadius.large, elevation: 2)
             }
             .buttonStyle(AppInteractionButtonStyle())
             .disabled(sessionManager.isFinishing)
@@ -86,71 +75,85 @@ struct ActiveSessionBar: View {
         return ""
     }
 
-    private func expandedLabel(
-        for session: ActiveWorkoutSession,
+    private func sessionLabel(
+        _ session: ActiveWorkoutSession,
         exerciseCount: Int,
-        setCount: Int
+        setCount: Int,
+        compact: Bool
     ) -> some View {
-        HStack(spacing: Theme.Spacing.md) {
-            LivePulseDot(color: Theme.Colors.success, size: 7)
-                .frame(width: 16, height: 16)
+        HStack(spacing: Theme.Spacing.sm) {
+            Image(systemName: "chevron.up")
+                .font(Theme.Iconography.mediumStrong)
+                .foregroundStyle(Theme.Colors.onAccent)
+                .frame(width: 34, height: 34)
+                .background(Theme.accentGradient, in: Circle())
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(session.name)
                     .font(Theme.Typography.headline)
-                    .foregroundStyle(Theme.Colors.onAccent)
+                    .foregroundStyle(Theme.Colors.textPrimary)
                     .lineLimit(1)
-
-                Text("\(SharedFormatters.count(exerciseCount, "exercise")), \(setCount) logged")
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.Colors.onAccent.opacity(0.7))
-                    .lineLimit(1)
+                if !compact {
+                    Text("\(SharedFormatters.count(exerciseCount, "exercise")) · \(SharedFormatters.count(setCount, "set")) logged")
+                        .font(Theme.Typography.caption)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .lineLimit(1)
+                }
             }
 
-            Spacer(minLength: Theme.Spacing.sm)
-
-            elapsedTimer(from: session.startedAt)
-                .font(Theme.Typography.title4Bold)
-                .foregroundStyle(Theme.Colors.onAccent)
-
-            Image(systemName: "chevron.up")
-                .font(Theme.Typography.captionBold)
-                .foregroundStyle(Theme.Colors.onAccent.opacity(0.7))
-                .accessibilityHidden(true)
-        }
-    }
-
-    private func compactLabel(
-        for session: ActiveWorkoutSession,
-        exerciseCount: Int,
-        setCount: Int
-    ) -> some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            LivePulseDot(color: Theme.Colors.success, size: 7)
-                .frame(width: 16, height: 16)
-
-            Text(session.name)
-                .font(Theme.Typography.headline)
-                .foregroundStyle(Theme.Colors.onAccent)
-                .lineLimit(1)
-
             Spacer(minLength: 0)
-
-            elapsedTimer(from: session.startedAt)
-                .font(Theme.Typography.headline)
-                .foregroundStyle(Theme.Colors.onAccent)
-
-            Image(systemName: "chevron.up")
-                .font(Theme.Typography.captionBold)
-                .foregroundStyle(Theme.Colors.onAccent.opacity(0.7))
-                .accessibilityHidden(true)
+            SessionDockClock(timer: sessionManager.restTimer, startDate: session.startedAt)
+                .fixedSize()
         }
     }
+}
 
-    private func elapsedTimer(from startDate: Date) -> some View {
-        Text(startDate, style: .timer)
-            .monospacedDigit()
-            .accessibilityLabel("Elapsed time")
-            .accessibilityValue(Text(startDate, style: .timer))
+/// Keep second-by-second updates local to the clock while the workout is minimized.
+private struct SessionDockClock: View {
+    @ObservedObject var timer: RestTimerState
+    let startDate: Date
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.sm) {
+            if timer.isActive {
+                RestCountdownRing(timer: timer, tint: Theme.Colors.accent)
+                    .frame(width: 24, height: 24)
+                Text(SharedFormatters.elapsed(TimeInterval(timer.secondsRemaining)))
+                    .foregroundStyle(Theme.Colors.accent)
+                    .accessibilityLabel("Rest remaining")
+            } else {
+                LivePulseDot(color: Theme.Colors.success, size: 7)
+                    .frame(width: 16, height: 16)
+                Text(startDate, style: .timer)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .accessibilityLabel("Elapsed time")
+            }
+        }
+        .font(Theme.Typography.headline)
+        .monospacedDigit()
+    }
+}
+
+struct RestCountdownRing: View {
+    @ObservedObject var timer: RestTimerState
+    let tint: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let fraction = CGFloat(timer.secondsRemaining) / CGFloat(max(timer.currentTotal, 1))
+        let line = StrokeStyle(lineWidth: 3, lineCap: .round)
+        ZStack {
+            Circle().stroke(Theme.Colors.panelStrong, style: line)
+            Circle()
+                .trim(from: 0, to: min(max(fraction, 0), 1))
+                .stroke(tint, style: line)
+                .rotationEffect(.degrees(-90))
+                .animation(reduceMotion ? nil : .linear(duration: 0.85), value: fraction)
+            Image(systemName: "timer")
+                .font(Theme.Iconography.small)
+                .foregroundStyle(tint)
+        }
+        .accessibilityHidden(true)
     }
 }

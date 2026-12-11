@@ -11,13 +11,14 @@ struct AppHelpButton: View {
         Button {
             isPresented = true
         } label: {
-            Image(systemName: "info.circle")
+            Image(systemName: "info.circle.fill")
+                .symbolRenderingMode(.hierarchical)
                 .font(.system(size: 16, weight: .regular))
-                .foregroundStyle(Theme.Colors.textSecondary)
+                .foregroundStyle(Theme.Colors.accent)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AppInteractionButtonStyle())
         .accessibilityLabel("About \(title)")
         .accessibilityIdentifier("app-help-\(title)")
         .popover(isPresented: $isPresented) {
@@ -41,6 +42,7 @@ struct AppHelpButton: View {
                     Spacer()
                     Button("Done") { isPresented = false }
                         .font(Theme.Typography.headline)
+                        .foregroundStyle(Theme.Colors.accent)
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("app-help-close")
                 }

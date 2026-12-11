@@ -7,6 +7,7 @@ struct ConsistencyView: View {
     var timeRange: TimeRangeOption = .month
     var dateRange: DateInterval?
     var onTap: (() -> Void)?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject private var intentionalBreaksManager: IntentionalBreaksManager
     @AppStorage("sessionsPerWeekGoal") private var sessionsPerWeekGoal: Int = 4
 
@@ -49,10 +50,9 @@ struct ConsistencyView: View {
             }
 
             LazyVGrid(
-                columns: [
-                    GridItem(.flexible(), spacing: Theme.Spacing.sm),
-                    GridItem(.flexible(), spacing: Theme.Spacing.sm)
-                ],
+                columns: dynamicTypeSize.isAccessibilitySize
+                    ? [GridItem(.flexible())]
+                    : [GridItem(.flexible(), spacing: Theme.Spacing.sm), GridItem(.flexible())],
                 spacing: Theme.Spacing.sm
             ) {
                 ConsistencyMetricPill(
@@ -286,7 +286,7 @@ private struct ConsistencyMetricPill: View {
                 .foregroundColor(Theme.Colors.textTertiary)
 
             Text(value)
-                .font(Theme.Typography.subheadline)
+                .font(Theme.Typography.numberSmall)
                 .foregroundColor(highlight ? Theme.Colors.success : Theme.Colors.textPrimary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -294,7 +294,7 @@ private struct ConsistencyMetricPill: View {
         .padding(.vertical, Theme.Spacing.sm)
         .background(
             RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
-                .fill(Theme.Colors.surface.opacity(0.55))
+                .fill(Theme.Colors.panelInset)
         )
         .overlay(
             RoundedRectangle(cornerRadius: Theme.CornerRadius.medium, style: .continuous)
@@ -400,7 +400,7 @@ private struct WeeklyConsistencyBar: View {
         VStack(spacing: Theme.Spacing.xs) {
             ZStack(alignment: .bottom) {
                 RoundedRectangle(cornerRadius: Theme.CornerRadius.small, style: .continuous)
-                    .fill(Theme.Colors.surface.opacity(0.55))
+                    .fill(Theme.Colors.panelInset)
                     .frame(width: 18, height: barHeight)
 
                 RoundedRectangle(cornerRadius: Theme.CornerRadius.small, style: .continuous)
@@ -469,56 +469,58 @@ struct CalendarHeatmap: View {
     let workouts: [Workout]
     var anchorDate: Date?
 
-    private let rows = Array(repeating: GridItem(.fixed(12), spacing: 4), count: 7)
     private let weeks = 16
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            // Day Labels
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(0..<7, id: \.self) { index in
-                    Text(dayLabel(for: index))
-                        .font(Theme.Typography.caption2)
-                        .foregroundColor(Theme.Colors.textTertiary)
-                        .frame(height: 12)
+        let dates = generateDateGrid()
+        let volumes = dailyVolume
+        let peak = volumes.values.max() ?? 0
+        let activeDays = dates.filter { volumes[$0] != nil }.count
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            if let start = dates.first, let end = dates.last {
+                Text((start..<end).formatted(.interval.month(.abbreviated).day().year()))
+                    .font(Theme.Typography.caption)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
+            Grid(horizontalSpacing: 3, verticalSpacing: 3) {
+                ForEach(0..<7, id: \.self) { day in
+                    GridRow {
+                        Text(Calendar.current.veryShortStandaloneWeekdaySymbols[day])
+                            .font(Theme.Typography.caption2)
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .padding(.trailing, 3)
+                        ForEach(0..<weeks, id: \.self) { week in
+                            let index = week * 7 + day
+                            if dates.indices.contains(index) {
+                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                    .fill(color(volume: volumes[dates[index]], peak: peak))
+                                    .frame(height: 13)
+                            }
+                        }
+                    }
                 }
             }
-            .padding(.top, 0)
-
-            // Heatmap Grid
-            let dates = generateDateGrid()
-            LazyHGrid(rows: rows, spacing: 4) {
-                ForEach(dates, id: \.self) { date in
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .fill(colorForDate(date))
-                        .frame(width: 12, height: 12)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(activeDays) training days in the displayed \(weeks) weeks")
+            HStack(spacing: 5) {
+                Text("Rest")
+                RoundedRectangle(cornerRadius: 3).fill(Theme.Colors.panelStrong).frame(width: 12, height: 12)
+                Spacer()
+                Text("Trained")
+                ForEach([0.3, 0.55, 0.8, 1.0], id: \.self) { opacity in
+                    RoundedRectangle(cornerRadius: 3).fill(Theme.Colors.accent.opacity(opacity)).frame(width: 12, height: 12)
                 }
+                if peak > 0 { Text(SharedFormatters.volumeWithUnit(peak)) }
             }
+            .font(Theme.Typography.caption2)
+            .foregroundStyle(Theme.Colors.textSecondary)
         }
-        .frame(height: Theme.ChartHeight.compact) // Fixed height for the horizontal container
-
-        // Legend
-        HStack(spacing: 8) {
-            Text("0")
-                .font(Theme.Typography.caption2)
-                .foregroundColor(Theme.Colors.textTertiary)
-
-            ForEach([0.0, 0.25, 0.5, 0.75, 1.0], id: \.self) { intensity in
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(Theme.Colors.success.opacity(intensity))
-                    .frame(width: 12, height: 12)
-            }
-
-            Text(SharedFormatters.volumeCompact(maxVolume))
-                .font(Theme.Typography.caption2)
-                .foregroundColor(Theme.Colors.textTertiary)
-        }
-        .padding(.top, 8)
     }
 
-    private func dayLabel(for index: Int) -> String {
-        let symbols = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
-        return symbols[index]
+    private func color(volume: Double?, peak: Double) -> Color {
+        guard let volume else { return Theme.Colors.panelStrong }
+        let fraction = peak > 0 ? min(max(volume / peak, 0), 1) : 1
+        return Theme.Colors.accent.opacity(0.3 + fraction * 0.7)
     }
 
     private func generateDateGrid() -> [Date] {
@@ -536,37 +538,22 @@ struct CalendarHeatmap: View {
         for i in 0..<totalDays {
             let daysBack = (totalDays - 1) - i
             if let date = calendar.date(byAdding: .day, value: -daysBack, to: endOfWeek) {
-                dates.append(date)
+                dates.append(calendar.startOfDay(for: date))
             }
         }
 
         return dates
     }
 
-    private func colorForDate(_ date: Date) -> Color {
-        let calendar = Calendar.current
-        let day = calendar.startOfDay(for: date)
-        let volume = dailyVolume[day, default: 0]
-        guard volume > 0, maxVolume > 0 else {
-            return Theme.Colors.surface.opacity(0.3)
-        }
-        let intensity = min(max(volume / maxVolume, 0.1), 1)
-        return Theme.Colors.success.opacity(0.15 + intensity * 0.85)
-    }
-
     private var dailyVolume: [Date: Double] {
         let calendar = Calendar.current
+        let resolver = ExerciseIdentityResolver.current
         return workouts.reduce(into: [Date: Double]()) { totals, workout in
             let day = calendar.startOfDay(for: workout.date)
             totals[day, default: 0] += ExerciseAggregation.totalVolume(
                 for: workout,
-                resolver: ExerciseIdentityResolver.current
+                resolver: resolver
             )
         }
     }
-
-    private var maxVolume: Double {
-        dailyVolume.values.max() ?? 0
-    }
-
 }

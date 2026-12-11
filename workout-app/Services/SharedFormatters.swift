@@ -20,7 +20,7 @@ enum SharedFormatters {
     }
 
     /// Volume string with "lbs" unit. e.g. "1.2M lbs", "45k lbs", "890 lbs"
-    static func volumeWithUnit(_ volume: Double) -> String {
+    nonisolated static func volumeWithUnit(_ volume: Double) -> String {
         if volume >= 1_000_000 {
             return String(format: "%.1fM lbs", volume / 1_000_000)
         }

@@ -17,7 +17,7 @@ struct StatCard: View {
     var body: some View {
         Group {
             if let onTap {
-                MetricTileButton(action: onTap, content: { cardContent })
+                MetricTileButton(chevronPlacement: .none, action: onTap, content: { cardContent })
             } else {
                 cardContent
             }
@@ -26,23 +26,34 @@ struct StatCard: View {
 
     private var cardContent: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: icon)
+                    .foregroundStyle(color)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if onTap != nil {
+                    Image(systemName: "chevron.right")
+                        .font(Theme.Iconography.small)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .accessibilityHidden(true)
+                }
+            }
+            .font(Theme.Typography.captionStrong)
+
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) { valueContent }
                     .fixedSize(horizontal: true, vertical: false)
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) { valueContent }
             }
-
-            Text(title)
-                .font(Theme.Typography.caption)
-                .foregroundColor(Theme.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, Theme.Spacing.lg + 2)
-        .padding(.trailing, Theme.Spacing.lg)
+        .padding(.horizontal, Theme.Spacing.md)
         .padding(.vertical, Theme.Spacing.md)
         .frame(minHeight: tileHeight, alignment: .bottomLeading)
-        .statChipChrome(tint: color, cornerRadius: Theme.CornerRadius.large)
+        .softCard(cornerRadius: Theme.CornerRadius.large)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
     }
@@ -57,7 +68,7 @@ struct StatCard: View {
             .allowsTightening(true)
             .contentTransition(.numericText())
 
-        if let subtitle = subtitle {
+        if let subtitle, !title.localizedCaseInsensitiveContains(subtitle) {
             Text(subtitle)
                 .font(Theme.Typography.caption)
                 .foregroundColor(Theme.Colors.textSecondary)
@@ -66,7 +77,7 @@ struct StatCard: View {
     }
 
     private var accessibilityLabel: String {
-        if let subtitle {
+        if let subtitle, !title.localizedCaseInsensitiveContains(subtitle) {
             return "\(title), \(value) \(subtitle)"
         }
         return "\(title), \(value)"

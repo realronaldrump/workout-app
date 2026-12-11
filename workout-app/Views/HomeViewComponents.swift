@@ -1,167 +1,190 @@
 import SwiftUI
 
-// MARK: - Empty State
+// MARK: - Weekly goal
 
-/// First run: an empty weekly ledger waiting for its first session.
-struct HomeEmptyState: View {
-    var weeklyGoal: Int = 4
+/// Fixed dark backdrop keeps the illuminated rim readable in both appearances.
+struct WeeklyGoalFace: View {
+    let count: Int
+    let goal: Int
+    let streakWeeks: Int
+    var isBreak = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var status: String {
+        if isBreak { return "Planned break" }
+        if count > goal { return "\(count - goal) over goal" }
+        if count == goal { return "Goal reached" }
+        return "\(SharedFormatters.count(goal - count, "session")) left"
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                Text("Day one.")
-                    .font(Theme.Typography.displayHero)
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Text("Every session counts toward your weekly goal. Start a workout, or bring in your history from Strong.")
-                    .font(Theme.Typography.body)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        HStack(alignment: .center, spacing: Theme.Spacing.sm) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                HStack(spacing: 6) {
+                    Text("Weekly goal")
+                        .font(Theme.Typography.calloutStrong)
+                    Image(systemName: "chevron.right")
+                        .font(Theme.Iconography.small)
+                        .opacity(0.75)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Text("\(count)")
+                        .font(Theme.Typography.posterNumber)
+                        .contentTransition(.numericText(value: Double(count)))
+                        .animation(reduceMotion ? nil : Theme.Animation.spring, value: count)
+                    Text("/ \(goal)")
+                        .font(Theme.Typography.metric)
+                        .foregroundStyle(Color.white.opacity(0.7))
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.56)
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
 
-            WeeklySessionProgress(plates: [], goal: weeklyGoal)
+                Text(status)
+                    .font(Theme.Typography.bodyBold)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if streakWeeks > 0 {
+                    Label("\(streakWeeks)-week streak", systemImage: "flame.fill")
+                        .labelStyle(.titleAndIcon)
+                        .font(Theme.Typography.captionStrong)
+                        .foregroundStyle(Color(red: 0.73, green: 0.84, blue: 1))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .multilineTextAlignment(.leading)
+            if !typeSize.isAccessibilitySize {
+                PlateSculpture(progress: Double(count) / Double(max(1, goal)))
+                    .frame(minWidth: 100, maxWidth: 206, minHeight: 144, idealHeight: 167, maxHeight: 184)
+                    .shadow(color: Color.black.opacity(0.27), radius: 8, x: 3, y: 8)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, Theme.Spacing.lg)
+        .padding(.trailing, Theme.Spacing.sm)
+        .padding(.vertical, Theme.Spacing.md)
+        .foregroundStyle(.white)
+        .contentShape(.rect)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(count) of \(goal) sessions this week. \(status)."
+            + (streakWeeks == 0 ? "" : " \(SharedFormatters.count(streakWeeks, "week")) in a row with a workout."))
     }
 }
 
-/// Stands in for the hero while saved history loads: the empty bar, no numbers yet,
-/// so the week never shows a partial count and then jumps.
-struct TodayLoadingHero: View {
-    var weeklyGoal: Int = 4
-
+struct WeeklyGoalBackdrop: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                SkeletonRect(width: 132, height: 96, cornerRadius: Theme.CornerRadius.medium)
-                Text("Loading your training history.")
-                    .font(Theme.Typography.title4)
-                    .foregroundStyle(Theme.Colors.textSecondary)
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        shape
+            .fill(LinearGradient(
+                colors: [Color(red: 0.08, green: 0.14, blue: 0.26), Color(red: 0.03, green: 0.06, blue: 0.13)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            ))
+            .overlay {
+                shape.fill(RadialGradient(
+                    colors: [Color(red: 0.18, green: 0.38, blue: 0.85).opacity(0.57), .clear],
+                    center: UnitPoint(x: 0.88, y: 0.12), startRadius: 3, endRadius: 240
+                ))
             }
+            .overlay { shape.strokeBorder(.white.opacity(0.12), lineWidth: 1) }
+            .shadow(color: Color.black.opacity(0.09), radius: 8, y: 5)
+            .accessibilityHidden(true)
+    }
+}
 
-            BarbellLoadView(plates: [], goal: weeklyGoal, showsDayLabels: false)
+/// No provisional session count while the imported and native histories merge.
+struct TodayLoadingHero: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            HStack {
+                ProgressView().tint(.white)
+                Text("Loading workouts…")
+                    .font(Theme.Typography.headline)
+                    .foregroundStyle(.white)
+            }
+            .frame(maxWidth: .infinity, minHeight: 242)
+            .background(WeeklyGoalBackdrop())
+            SkeletonRect(height: Theme.Layout.primaryControlHeight, cornerRadius: Theme.CornerRadius.large)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading workouts")
     }
 }
 
-// MARK: - Today Hero
+// MARK: - Today
 
-/// The week's count at poster scale, with an explicitly labeled session ledger
-/// and the actions to start or repeat the next workout.
 struct TodayHero: View {
-    let sessionsThisWeek: Int
     let weeklyGoal: Int
     let streakWeeks: Int
-    let plates: [LoadedPlate]
+    let weekStart: Date
+    let workouts: [Workout]
+    let isBreak: Bool
     let activeSession: ActiveWorkoutSession?
     let lastWorkout: Workout?
     let onPrimaryAction: () -> Void
     let onRepeatLast: (Workout) -> Void
+    let onOpenWorkout: (Workout) -> Void
     let onOpenWeek: () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var goal: Int { max(weeklyGoal, 1) }
-
-    private var statusLine: String {
-        let remaining = goal - sessionsThisWeek
-        if sessionsThisWeek == 0 { return "sessions this week. The bar is empty." }
-        if remaining > 0 { return "sessions this week. \(Self.spelled(remaining).capitalizedFirst) to go." }
-        if remaining == 0 { return "sessions this week. Goal hit." }
-        return "sessions this week. \(Self.spelled(-remaining).capitalizedFirst) past your goal."
-    }
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button(action: onOpenWeek) {
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    HStack(alignment: .firstTextBaseline, spacing: 0) {
-                        Text("\(sessionsThisWeek)")
-                            .foregroundStyle(Theme.Colors.textPrimary)
-                            .contentTransition(.numericText(value: Double(sessionsThisWeek)))
-                            .animation(reduceMotion ? nil : Theme.Animation.spring, value: sessionsThisWeek)
-                        Text("/\(goal)")
-                            .foregroundStyle(Theme.Colors.textSecondary)
-                    }
-                    .font(Theme.Typography.posterNumber)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-
-                    Text(statusLine)
-                        .font(Theme.Typography.bodyLarge)
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    WeeklySessionProgress(plates: plates, goal: goal)
-                        .padding(.top, Theme.Spacing.md)
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            VStack(spacing: 0) {
+                Button(action: onOpenWeek) {
+                    WeeklyGoalFace(count: workouts.count, goal: weeklyGoal, streakWeeks: streakWeeks, isBreak: isBreak)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(.rect)
-            }
-            .buttonStyle(PressableCardButtonStyle())
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(sessionsThisWeek) of \(goal) \(statusLine)")
-            .accessibilityHint("Opens consistency details")
+                .buttonStyle(PressableCardButtonStyle())
+                .accessibilityHint("Opens consistency details")
+                .accessibilityIdentifier("today-weekly-goal")
 
-            streakLine
-                .padding(.top, Theme.Spacing.lg)
+                Rectangle()
+                    .fill(.white.opacity(0.15))
+                    .frame(height: 1)
+                    .padding(.horizontal, Theme.Spacing.lg)
+                    .accessibilityHidden(true)
+                TrainingWeekStrip(weekStart: weekStart, workouts: workouts, onOpen: onOpenWorkout)
+            }
+            .background(WeeklyGoalBackdrop())
 
             primaryButton
-                .padding(.top, Theme.Spacing.xl)
 
             if activeSession == nil, let lastWorkout {
                 repeatButton(lastWorkout)
-                    .padding(.top, Theme.Spacing.sm)
             }
-        }
-    }
-
-    @ViewBuilder
-    private var streakLine: some View {
-        if streakWeeks > 0 {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
-                Text("\(streakWeeks)")
-                    .font(Theme.Typography.sectionHeader2)
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                Text(streakWeeks == 1 ? "week with a workout" : "weeks in a row with a workout")
-                    .font(Theme.Typography.callout)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .combine)
-        } else {
-            Text("Log a workout this week to start a streak.")
-                .font(Theme.Typography.callout)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var primaryButton: some View {
         Button(action: onPrimaryAction) {
-            HStack(spacing: Theme.Spacing.sm) {
+            Group {
                 if let activeSession {
-                    LivePulseDot(color: Theme.Colors.success, size: 7)
-                    Text("Resume \(activeSession.name)")
-                        .lineLimit(1)
-                    Spacer(minLength: Theme.Spacing.sm)
-                    Text(activeSession.startedAt, style: .timer)
-                        .monospacedDigit()
-                        .opacity(0.7)
+                    let layout = typeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
+                        : AnyLayout(HStackLayout(spacing: Theme.Spacing.sm))
+                    layout {
+                        Label("Resume \(activeSession.name)", systemImage: "play.fill")
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(activeSession.startedAt, style: .timer)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
                 } else {
-                    Text("Start workout")
+                    Label("Start workout", systemImage: "play.fill")
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .font(Theme.Typography.title4Bold)
+            .padding(.vertical, Theme.Spacing.sm)
             .frame(maxWidth: .infinity, minHeight: Theme.Layout.primaryControlHeight)
         }
         .buttonStyle(BrandPrimaryButtonStyle())
         .accessibilityLabel(activeSession.map { "Resume \($0.name)" } ?? "Start workout")
-        .accessibilityHint(activeSession == nil ? "Begins a workout session" : "Returns to the active workout")
+        .accessibilityHint(activeSession == nil ? "Opens workout setup" : "Returns to the active workout")
         .accessibilityIdentifier("today-start-workout")
     }
 
@@ -171,91 +194,136 @@ struct TodayHero: View {
             Haptics.selection()
             onRepeatLast(workout)
         } label: {
-            HStack(spacing: Theme.Spacing.sm) {
-                Image(systemName: "arrow.counterclockwise")
-                    .font(Theme.Typography.captionBold)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: Theme.Spacing.md) {
+                IconTile(systemImage: "arrow.counterclockwise", tint: Theme.Colors.accent)
+                VStack(alignment: .leading, spacing: 1) {
                     Text("Repeat last workout")
-                        .font(Theme.Typography.headline)
-                    Text(parts.title)
-                        .font(Theme.Typography.subheadline)
+                        .font(Theme.Typography.captionStrong)
                         .foregroundStyle(Theme.Colors.textSecondary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
+                    Text(parts.title)
+                        .font(Theme.Typography.headline)
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 }
+                .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "arrow.up.right")
-                    .font(Theme.Iconography.small)
+                    .font(Theme.Iconography.mediumStrong)
+                    .foregroundStyle(Theme.Colors.accent)
                     .accessibilityHidden(true)
             }
-            .padding(.vertical, Theme.Spacing.sm)
-            .frame(maxWidth: .infinity, minHeight: 52)
+            .padding(.horizontal, Theme.Spacing.md)
+            .padding(.vertical, 10)
+            .softCard(cornerRadius: Theme.CornerRadius.large)
         }
-        .buttonStyle(BrandSecondaryButtonStyle())
+        .buttonStyle(PressableCardButtonStyle())
         .accessibilityLabel("Repeat last workout: \(workout.name)")
         .accessibilityHint("Starts this workout again")
     }
-
-    private static func spelled(_ value: Int) -> String {
-        guard value <= 10 else { return "\(value)" }
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .spellOut
-        return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
-    }
 }
 
-private extension String {
-    var capitalizedFirst: String {
-        prefix(1).uppercased() + dropFirst()
-    }
-}
+// MARK: - Training days
 
-// MARK: - Weekly Session Ledger
-
-/// A small training punch card: completed sessions carry a date and checkmark;
-/// remaining sessions keep their ordinal. Every state is labeled in plain language.
-struct WeeklySessionProgress: View {
-    let plates: [LoadedPlate]
-    let goal: Int
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+/// One tap opens a single session. Two-a-days get a choice of sessions instead.
+struct TrainingWeekStrip: View {
+    let weekStart: Date
+    let workouts: [Workout]
+    let onOpen: (Workout) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let count = max(goal, plates.count, 1)
-        LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 130 : 68), spacing: Theme.Spacing.sm)],
-            alignment: .leading,
-            spacing: Theme.Spacing.sm
-        ) {
-            ForEach(0..<count, id: \.self) { index in
-                let plate = index < plates.count ? plates[index] : nil
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    HStack {
-                        Text(String(format: "%02d", index + 1))
-                            .font(Theme.Typography.caption2Bold)
-                        Spacer(minLength: 0)
-                        if plate != nil {
-                            Image(systemName: "checkmark")
-                                .font(Theme.Iconography.small)
-                        }
-                    }
-                    .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(plate.map { $0.date.formatted(.dateTime.weekday(.abbreviated)) } ?? "—")
-                            .font(Theme.Typography.title3)
-                        Text(plate == nil ? "To go" : "Logged")
-                            .font(Theme.Typography.caption)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(Theme.Spacing.sm)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .foregroundStyle(plate == nil ? Theme.Colors.textSecondary : Theme.Colors.onAccent)
-                .background(plate == nil ? Theme.Colors.panelStrong : Theme.Colors.ink, in: RoundedRectangle(cornerRadius: Theme.CornerRadius.small))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(plate.map { "Session \(index + 1), logged \($0.date.formatted(.dateTime.weekday(.wide)))" } ?? "Session \(index + 1), remaining")
+        let calendar = Calendar.current
+        let grouped = Dictionary(grouping: workouts) { calendar.startOfDay(for: $0.date) }
+        let dates = (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: weekStart) }
+        ViewThatFits(in: .horizontal) {
+            days(dates, grouped: grouped)
+            VStack(spacing: Theme.Spacing.sm) {
+                days(Array(dates.prefix(4)), grouped: grouped)
+                days(Array(dates.dropFirst(4)), grouped: grouped)
             }
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, Theme.Spacing.sm)
+    }
+
+    private func days(_ dates: [Date], grouped: [Date: [Workout]]) -> some View {
+        HStack(spacing: 0) {
+            ForEach(dates, id: \.self) { date in
+                day(date, sessions: grouped[Calendar.current.startOfDay(for: date)] ?? [])
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func day(_ date: Date, sessions: [Workout]) -> some View {
+        let title = date.formatted(.dateTime.weekday(.wide).month().day())
+        let summary = SharedFormatters.count(sessions.count, "workout")
+        if sessions.count > 1 {
+            Menu {
+                ForEach(sessions) { session in
+                    Button {
+                        onOpen(session)
+                    } label: {
+                        Text(session.name)
+                        Text(session.date, style: .time)
+                    }
+                }
+            } label: {
+                mark(date, count: sessions.count)
+            }
+            .accessibilityLabel("\(title), \(summary)")
+            .accessibilityHint("Choose a workout")
+        } else if let session = sessions.first {
+            Button { onOpen(session) } label: {
+                mark(date, count: 1)
+            }
+            .buttonStyle(AppInteractionButtonStyle())
+            .accessibilityLabel("\(title), \(session.name)")
+            .accessibilityHint("Opens workout details")
+            .accessibilityIdentifier("today-logged-day")
+        } else {
+            mark(date, count: 0)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(title), no workouts")
+        }
+    }
+
+    private func mark(_ date: Date, count: Int) -> some View {
+        let today = Calendar.current.isDateInToday(date)
+        let logged = count > 0
+        let diameter: CGFloat = typeSize.isAccessibilitySize ? 48 : 32
+        return VStack(spacing: 4) {
+            Text(date.formatted(.dateTime.weekday(.narrow)))
+                .font(Theme.Typography.captionStrong)
+                .foregroundStyle(.white.opacity(today ? 1 : 0.72))
+            ZStack {
+                Circle()
+                    .fill(logged ? Color(red: 0.66, green: 0.86, blue: 1) : Color.clear)
+                    .overlay {
+                        if today { Circle().strokeBorder(.white, lineWidth: 1.5) }
+                    }
+                if logged {
+                    Group {
+                        if count > 1 {
+                            Text("×\(count)").font(Theme.Typography.captionBold)
+                                .minimumScaleFactor(0.65).lineLimit(1)
+                        } else {
+                            Image(systemName: "checkmark").font(Theme.Iconography.mediumStrong)
+                        }
+                    }
+                    .foregroundStyle(Color(red: 0.05, green: 0.12, blue: 0.24))
+                } else {
+                    Text(date.formatted(.dateTime.day()))
+                        .font(Theme.Typography.footnoteStrong)
+                        .foregroundStyle(.white.opacity(today ? 1 : 0.83))
+                        .minimumScaleFactor(0.65)
+                        .lineLimit(1)
+                }
+            }
+            .frame(width: diameter, height: diameter)
+        }
+        .frame(minWidth: max(44, diameter + 4), maxWidth: .infinity, minHeight: 56)
+        .contentShape(.rect)
     }
 }
 
@@ -280,8 +348,8 @@ struct WeekRackChart: View {
 
     private let plateHeight: CGFloat = 7
     private let plateGap: CGFloat = 2
-    private let columnWidth: CGFloat = 20
-    private let columnGap: CGFloat = 8
+    private let columnWidth: CGFloat = 29
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var levels: Int {
         // Keep at least four levels so every column clears the minimum tap height.
@@ -293,23 +361,30 @@ struct WeekRackChart: View {
     }
 
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(alignment: .bottom, spacing: columnGap) {
-                ForEach(weeks) { week in
-                    column(week)
-                        .id(week.weekStart)
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(alignment: .bottom, spacing: 0) {
+                    ForEach(weeks) { week in
+                        column(week)
+                            .id(week.weekStart)
+                    }
+                }
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.vertical, Theme.Spacing.sm)
+                .background(alignment: .top) {
+                    goalLine
+                        .padding(.top, Theme.Spacing.sm + stackHeight - CGFloat(goal) * (plateHeight + plateGap) + plateGap / 2 - 0.5)
                 }
             }
-            .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.vertical, Theme.Spacing.md)
-            .background(alignment: .top) {
-                // Sits in the gap just above the plate that meets the goal.
-                goalLine
-                    .padding(.top, Theme.Spacing.md + stackHeight - CGFloat(goal) * (plateHeight + plateGap) + plateGap / 2 - 0.5)
+            .scrollIndicators(.hidden)
+            .defaultScrollAnchor(.trailing)
+            .onChange(of: selectedWeekStart) { _, next in
+                guard let next else { return }
+                withAnimation(reduceMotion ? nil : Theme.Animation.smooth) {
+                    proxy.scrollTo(next, anchor: .center)
+                }
             }
         }
-        .scrollIndicators(.hidden)
-        .defaultScrollAnchor(.trailing)
     }
 
     private var goalLine: some View {
@@ -355,7 +430,7 @@ struct WeekRackChart: View {
                 .frame(width: columnWidth, height: stackHeight)
 
                 Rectangle()
-                    .fill(isSelected ? Theme.Colors.ink : Color.clear)
+                    .fill(isSelected ? Theme.Colors.accent : Color.clear)
                     .frame(width: columnWidth, height: 3)
 
                 Text(monthLabel(for: week) ?? " ")
@@ -363,10 +438,13 @@ struct WeekRackChart: View {
                     .foregroundStyle(Theme.Colors.textTertiary)
                     .fixedSize()
                     .frame(width: columnWidth, alignment: .leading)
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             }
+            .frame(minWidth: Theme.Layout.minimumTapTarget)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableCardButtonStyle())
+        .accessibilityIdentifier(week.weekStart == weeks.last?.weekStart ? "today-current-week" : "today-past-week")
         .accessibilityLabel(accessibilityLabel(for: week))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
@@ -432,7 +510,7 @@ struct WeekStatsRow: View {
             Haptics.selection()
             onMetricTap(kind)
         } label: {
-            DisplayStat(value: value, label: label, valueFont: Theme.Typography.number)
+            DisplayStat(value: value, label: label, valueFont: Theme.Typography.number, tint: enabled ? Theme.Colors.accent : Theme.Colors.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, Theme.Spacing.xs)
                 .contentShape(.rect)
@@ -464,7 +542,7 @@ struct SyncStatusPill: View {
                     .accessibilityHidden(true)
             }
             Text(text)
-                .font(Theme.Typography.subheadline)
+                .font(Theme.Typography.captionStrong)
                 .foregroundStyle(Theme.Colors.textSecondary)
                 .lineLimit(1)
         }
@@ -493,35 +571,30 @@ struct HomeWorkoutRow: View {
         HStack(alignment: .center, spacing: Theme.Spacing.md) {
             Button(action: onTap) {
                 HStack(alignment: .center, spacing: Theme.Spacing.md) {
-                    WorkoutDateBadge(date: workout.date, category: category)
-
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        WorkoutDateBadge(date: workout.date, category: category)
+                    }
                     VStack(alignment: .leading, spacing: 3) {
+                        if dynamicTypeSize.isAccessibilitySize {
+                            Text(workout.date.formatted(date: .abbreviated, time: .omitted))
+                                .font(Theme.Typography.subheadlineStrong)
+                                .foregroundStyle(Theme.Colors.accent)
+                        }
                         Text(parts.title)
                             .font(Theme.Typography.headline)
                             .foregroundStyle(Theme.Colors.textPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
                         if let place = parts.place {
                             Text(place)
                                 .font(Theme.Typography.subheadline)
                                 .foregroundStyle(Theme.Colors.textSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
                         }
+                        Text("\(workout.duration) · \(SharedFormatters.count(exerciseCount, "exercise"))")
+                            .font(Theme.Typography.footnote)
+                            .foregroundStyle(Theme.Colors.textSecondary)
                     }
-
-                    Spacer(minLength: Theme.Spacing.sm)
-
-                    if !dynamicTypeSize.isAccessibilitySize {
-                        VStack(alignment: .trailing, spacing: 1) {
-                            Text(workout.duration)
-                                .font(Theme.Typography.numberSmall)
-                                .foregroundStyle(Theme.Colors.textPrimary)
-                                .lineLimit(1)
-                            Text(SharedFormatters.count(exerciseCount, "exercise"))
-                                .font(Theme.Typography.caption)
-                                .foregroundStyle(Theme.Colors.textSecondary)
-                                .lineLimit(1)
-                        }
-                    }
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .contentShape(.rect)
             }
@@ -539,9 +612,9 @@ struct HomeWorkoutRow: View {
             } label: {
                 Image(systemName: "arrow.counterclockwise")
                     .font(Theme.Typography.subheadlineBold)
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                    .frame(width: 40, height: 40)
-                    .overlay(Circle().strokeBorder(Theme.Colors.rule, lineWidth: 1.5))
+                    .foregroundStyle(Theme.Colors.accent)
+                    .frame(width: 36, height: 36)
+                    .background(Theme.Colors.accentTint, in: Circle())
                     .frame(width: Theme.Layout.minimumTapTarget, height: Theme.Layout.minimumTapTarget)
                     .contentShape(Circle())
             }
@@ -549,33 +622,6 @@ struct HomeWorkoutRow: View {
             .accessibilityLabel("Repeat \(workout.name)")
         }
         .ledgerRow(showsRule: showsRule)
-    }
-}
-
-/// The date in a log's margin: weekday above a big day number. A plate mark shows
-/// what the session trained when it is known.
-struct WorkoutDateBadge: View {
-    let date: Date
-    var tint: Color = Theme.Colors.textPrimary
-    var category: PlateCategory?
-    @ScaledMetric(relativeTo: .caption) private var columnWidth: CGFloat = 44
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 6) {
-            if let category {
-                PlateMark(category: category, height: 30)
-            }
-            VStack(spacing: -2) {
-                Text(date.formatted(.dateTime.weekday(.abbreviated)))
-                    .font(Theme.Typography.caption2Bold)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                Text(date.formatted(.dateTime.day()))
-                    .font(Theme.Typography.title2)
-                    .foregroundStyle(Calendar.current.isDateInToday(date) ? Theme.Colors.success : tint)
-            }
-            .frame(minWidth: columnWidth)
-        }
-        .accessibilityHidden(true)
     }
 }
 
@@ -681,15 +727,20 @@ struct HomeWeekBucket: Identifiable {
 
 /// A place to go next, listed like an index entry.
 struct ExploreRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var icon: String?
     let title: String
     let subtitle: String
     var showsRule = true
 
     var body: some View {
         HStack(spacing: Theme.Spacing.md) {
+            if !typeSize.isAccessibilitySize, let icon {
+                IconTile(systemImage: icon, tint: Theme.Colors.accent, size: 40)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(Theme.Typography.cardHeader)
+                    .font(Theme.Typography.title4)
                     .foregroundStyle(Theme.Colors.textPrimary)
                 Text(subtitle)
                     .font(Theme.Typography.subheadline)
@@ -702,6 +753,7 @@ struct ExploreRow: View {
                 .foregroundStyle(Theme.Colors.textTertiary)
                 .accessibilityHidden(true)
         }
+        .multilineTextAlignment(.leading)
         .ledgerRow(showsRule: showsRule)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title), \(subtitle)")

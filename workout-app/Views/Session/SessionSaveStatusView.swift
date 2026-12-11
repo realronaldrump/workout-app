@@ -8,7 +8,7 @@ struct SessionSaveStatusView: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             switch sessionManager.draftSaveState {
             case .idle:
-                Label("Your workout saves automatically", systemImage: "externaldrive")
+                Label("Autosave on", systemImage: "externaldrive")
                     .foregroundStyle(Theme.Colors.textSecondary)
             case .saving:
                 HStack(spacing: 6) {
@@ -17,8 +17,8 @@ struct SessionSaveStatusView: View {
                 }
                 .foregroundStyle(Theme.Colors.textSecondary)
             case .saved:
-                Label("Saved on this device", systemImage: "checkmark.circle")
-                    .foregroundStyle(Theme.Colors.success)
+                Label("Saved on this device", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(Theme.Colors.textSecondary)
                     .accessibilityHint("Your in-progress workout can be resumed after closing the app")
             case .failed(let message):
                 Label("Draft needs attention", systemImage: "exclamationmark.triangle.fill")
@@ -26,14 +26,20 @@ struct SessionSaveStatusView: View {
                 Text(message)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("Retry save", systemImage: "arrow.clockwise") {
+                Button {
                     sessionManager.retryDraftSave()
+                } label: {
+                    Label("Retry save", systemImage: "arrow.clockwise")
+                        .font(Theme.Typography.calloutStrong)
+                        .foregroundStyle(Theme.Colors.accent)
+                        .frame(minHeight: Theme.Layout.minimumTapTarget)
+                        .contentShape(.rect)
                 }
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .frame(minHeight: Theme.Layout.minimumTapTarget)
+                .buttonStyle(AppInteractionButtonStyle())
             }
         }
         .font(Theme.Typography.caption)
+        .frame(minHeight: 20, alignment: .leading)
         .accessibilityElement(children: .contain)
     }
 }

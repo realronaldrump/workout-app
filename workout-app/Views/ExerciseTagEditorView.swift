@@ -49,7 +49,7 @@ struct ExerciseTagEditorView: View {
             AdaptiveBackground()
 
             ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: Theme.Spacing.xxl) {
+                LazyVStack(alignment: .leading, spacing: Theme.Spacing.section) {
                     selectedSection
 
                     builtInTagsSection
@@ -62,7 +62,7 @@ struct ExerciseTagEditorView: View {
 
                     actionsSection
                 }
-                .padding(Theme.Spacing.xl)
+                .padding(Theme.Layout.screenGutter)
                 .contentColumn(maxWidth: 640)
             }
         }
@@ -141,7 +141,7 @@ struct ExerciseTagEditorView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Theme.Spacing.sm) {
                     ForEach(assignments) { assignment in
-                        MuscleTagBadge(tag: assignment.tag, role: assignment.role)
+                        MuscleTagBadge(tag: assignment.tag)
                     }
                 }
                 .padding(.vertical, 2)
@@ -372,6 +372,7 @@ struct ExerciseTagEditorView: View {
 }
 
 private struct MuscleRoleSelectionRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: String
     let icon: String
     let tint: Color
@@ -384,7 +385,9 @@ private struct MuscleRoleSelectionRow: View {
             HStack(spacing: Theme.Spacing.md) {
                 Image(systemName: icon)
                     .foregroundStyle(tint)
-                    .frame(width: 30, height: 30)
+                    .frame(width: 36, height: 36)
+                    .background(tint.opacity(0.1), in: Circle())
+                    .accessibilityHidden(true)
 
                 Text(title)
                     .font(Theme.Typography.body)
@@ -392,27 +395,35 @@ private struct MuscleRoleSelectionRow: View {
 
                 Spacer(minLength: 0)
 
-                if let selectedRole {
-                    Text(selectedRole.displayName)
-                        .font(Theme.Typography.metricLabel)
-                        .foregroundStyle(tint)
+                if selectedRole != nil {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Theme.Colors.accent)
+                        .accessibilityHidden(true)
                 }
             }
 
-            Picker(
-                "Muscle role for \(title)",
-                selection: Binding(get: { selectedRole }, set: onSelect)
-            ) {
-                Text("None").tag(ExerciseMuscleRole?.none)
-                Text("Primary").tag(ExerciseMuscleRole?.some(.primary))
-                Text("Secondary")
-                    .tag(ExerciseMuscleRole?.some(.secondary))
-                    .disabled(!canSelectSecondary)
+            if dynamicTypeSize.isAccessibilitySize {
+                rolePicker.pickerStyle(.menu)
+                    .frame(minHeight: Theme.Layout.minimumTapTarget)
+            } else {
+                rolePicker.pickerStyle(.segmented)
             }
-            .pickerStyle(.segmented)
         }
-        .padding(Theme.Spacing.lg)
-        .softCard(elevation: 1)
+        .padding(Theme.Spacing.md)
+        .softCard(cornerRadius: Theme.CornerRadius.large)
+    }
+
+    private var rolePicker: some View {
+        Picker(
+            "Muscle role for \(title)",
+            selection: Binding(get: { selectedRole }, set: onSelect)
+        ) {
+            Text("None").tag(ExerciseMuscleRole?.none)
+            Text("Primary").tag(ExerciseMuscleRole?.some(.primary))
+            Text("Secondary")
+                .tag(ExerciseMuscleRole?.some(.secondary))
+                .disabled(!canSelectSecondary)
+        }
     }
 }
 

@@ -55,13 +55,8 @@ struct LegacyMigrationWizardView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text("Move saved data")
-                .font(Theme.Typography.screenTitle)
-                .foregroundStyle(Theme.Colors.textPrimary)
-
-            Text("Update your saved data to continue.")
-                .font(Theme.Typography.body)
-                .foregroundStyle(Theme.Colors.textSecondary)
+            IconTile(systemImage: "externaldrive.badge.checkmark", tint: Theme.Colors.accent, size: 52)
+            ScreenHeader(title: "Move saved data", subtitle: "Update your saved workouts and Health records for this version.")
         }
     }
 
@@ -179,15 +174,9 @@ private struct MigrationPanel<Content: View>: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
             content
         }
-        .padding(Theme.Spacing.xl)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.CornerRadius.large, style: .continuous)
-                .fill(Theme.Colors.surface)
-        )
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.CornerRadius.large, style: .continuous)
-                .strokeBorder(Theme.Colors.border.opacity(0.6), lineWidth: 1)
-        }
+        .padding(Theme.Spacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .softCard()
     }
 }
 
@@ -202,9 +191,10 @@ private struct MigrationSummaryRow: View {
                 .foregroundStyle(Theme.Colors.textSecondary)
             Spacer()
             Text(value.formatted())
-                .font(Theme.Typography.headline)
+                .font(Theme.Typography.numberSmall)
                 .foregroundStyle(Theme.Colors.textPrimary)
         }
         .padding(.vertical, Theme.Spacing.xs)
+        .accessibilityElement(children: .combine)
     }
 }

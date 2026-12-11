@@ -21,7 +21,9 @@ struct MetricRhythmStrip: View {
     let chartForm: MetricChartForm
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var hasAppeared = false
+    @State private var selectedWeekday: Int?
 
     private var calendar: Calendar { .current }
 
@@ -56,14 +58,48 @@ struct MetricRhythmStrip: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             header
 
-            HStack(alignment: .bottom, spacing: Theme.Spacing.xs) {
+            if dynamicTypeSize.isAccessibilitySize {
                 ForEach(orderedStats) { stat in
-                    column(for: stat)
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                        Text(fullName(stat.weekday))
+                            .font(Theme.Typography.headline)
+                        Text(summary(for: stat))
+                            .font(Theme.Typography.footnote)
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            } else {
+                HStack(alignment: .bottom, spacing: Theme.Spacing.xs) {
+                    ForEach(orderedStats) { stat in
+                        let selected = selectedWeekday == stat.weekday
+                        Button {
+                            selectedWeekday = selected ? nil : stat.weekday
+                            Haptics.selection()
+                        } label: {
+                            column(for: stat)
+                                .background(
+                                    metric.accentColor.opacity(selected ? 0.12 : 0),
+                                    in: RoundedRectangle(cornerRadius: Theme.CornerRadius.small)
+                                )
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(AppInteractionButtonStyle())
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+                .frame(height: 140)
+
+                if let highlighted = stats.first(where: { $0.weekday == selectedWeekday }) ?? strongest {
+                    Text("\(fullName(highlighted.weekday)) · \(summary(for: highlighted))")
+                        .font(Theme.Typography.footnoteStrong)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .contentTransition(.numericText())
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .frame(height: 132)
-
         }
+        .onChange(of: stats) { selectedWeekday = nil }
         .onAppear {
             guard !hasAppeared else { return }
             if reduceMotion {
@@ -74,14 +110,17 @@ struct MetricRhythmStrip: View {
         }
     }
 
+    private func summary(for stat: MetricWeekdayStat) -> String {
+        "\(metric.formatWithUnit(stat.average)) average across \(SharedFormatters.count(stat.sampleCount, metric.dailyNoun))"
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             SectionHeading(
                 title: "By weekday",
                 help: usesZeroBaseline
                     ? "Average for each weekday in the selected range. Bars start at zero."
-                    : "Average for each weekday in the selected range. The scale starts at \(metric.formatWithUnit(scale.lowerBound)); "
-                        + "compare the displayed values rather than the marker heights as proportions."
+                    : "Average for each weekday in the selected range. The scale starts at \(metric.formatWithUnit(scale.lowerBound))."
             )
 
         }
@@ -100,7 +139,7 @@ struct MetricRhythmStrip: View {
                 .minimumScaleFactor(0.7)
 
             GeometryReader { geometry in
-                let height = max(4, geometry.size.height * (hasAppeared ? fraction : 0))
+                let height = geometry.size.height * (hasAppeared ? fraction : 0)
 
                 ZStack(alignment: .bottom) {
                     // A visible track behind a column reads as a second stacked
@@ -142,15 +181,22 @@ struct MetricRhythmStrip: View {
             Text(shortName(stat.weekday))
                 .font(isStrongest ? Theme.Typography.caption2Bold : Theme.Typography.caption2)
                 .foregroundStyle(isStrongest ? Theme.Colors.textPrimary : Theme.Colors.textTertiary)
+                .underline(selectedWeekday == stat.weekday)
         }
+        .padding(.vertical, Theme.Spacing.xs)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(fullName(stat.weekday))
-        .accessibilityValue("\(metric.formatWithUnit(stat.average)) average across \(stat.sampleCount) days")
+        .accessibilityValue(summary(for: stat))
     }
 
     private func fill(isStrongest: Bool, isWeakest: Bool) -> AnyShapeStyle {
-        if isStrongest { return AnyShapeStyle(metric.accentGradient) }
+        if isStrongest {
+            return AnyShapeStyle(LinearGradient(
+                colors: [metric.accentColor, metric.accentColorSecondary],
+                startPoint: .bottom, endPoint: .top
+            ))
+        }
         if isWeakest { return AnyShapeStyle(metric.accentColor.opacity(0.28)) }
         return AnyShapeStyle(metric.accentColor.opacity(0.5))
     }

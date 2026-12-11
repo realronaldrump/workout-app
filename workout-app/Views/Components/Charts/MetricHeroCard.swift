@@ -13,6 +13,13 @@ struct MetricHeroCard: View {
     let analysis: MetricSeriesAnalysis
     let rangeLabel: String
     let previousAverage: Double?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var rowLayout: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xs))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm))
+    }
 
     private var previousDelta: TrendDelta? {
         guard let mean = analysis.mean, let previousAverage else { return nil }
@@ -46,31 +53,33 @@ struct MetricHeroCard: View {
         }
         .padding(Theme.Spacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: Theme.CornerRadius.xlarge, style: .continuous)
+                .fill(LinearGradient(
+                    colors: [metric.accentColor.opacity(0.08), .clear],
+                    startPoint: .topLeading, endPoint: .center
+                ))
+        }
         .softCard()
     }
 
     private var titleRow: some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                .fill(metric.accentColor)
-                .frame(width: 4, height: 16)
-                .accessibilityHidden(true)
+        rowLayout {
+            Label(rangeLabel, systemImage: metric.icon)
+                .font(Theme.Typography.footnoteStrong)
+                .foregroundStyle(metric.accentColor)
 
-            Text(rangeLabel)
-                .font(Theme.Typography.caption)
-                .foregroundStyle(Theme.Colors.textSecondary)
-
-            Spacer(minLength: 0)
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
 
             if let previousDelta {
-                DeltaTag(delta: previousDelta, suffix: "vs prior")
+                DeltaTag(delta: previousDelta, suffix: "vs prior", tintOverride: metric.polarity == .neutral ? metric.accentColor : nil)
             }
         }
     }
 
     private var averageBlock: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            HStack(alignment: .lastTextBaseline, spacing: 6) {
+            rowLayout {
                 Text(analysis.mean.map(metric.formatDisplay) ?? "--")
                     .font(Theme.Typography.metricLarge)
                     .foregroundStyle(Theme.Colors.textPrimary)
@@ -78,10 +87,13 @@ struct MetricHeroCard: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
 
-                Text(metric.displayUnit)
-                    .font(Theme.Typography.title4)
-                    .foregroundStyle(Theme.Colors.textSecondary)
+                if !metric.displayUnit.isEmpty, analysis.mean != nil {
+                    Text(metric.displayUnit)
+                        .font(Theme.Typography.title4)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
             }
+            .accessibilityElement(children: .combine)
 
             Text(subtitle)
                 .font(Theme.Typography.footnote)
@@ -100,12 +112,12 @@ struct MetricHeroCard: View {
     @ViewBuilder
     private func todayRow(_ sample: MetricDaySample) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.sm) {
+            rowLayout {
                 Text(analysis.isTodayPartial ? "Today so far" : "Latest")
                     .font(Theme.Typography.captionBold)
                     .foregroundStyle(Theme.Colors.textSecondary)
 
-                Spacer(minLength: 0)
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
 
                 if let standing = MetricNarrative.todayStanding(for: analysis) {
                     Text(standing)
@@ -114,7 +126,7 @@ struct MetricHeroCard: View {
                 }
             }
 
-            HStack(alignment: .lastTextBaseline, spacing: Theme.Spacing.sm) {
+            rowLayout {
                 Text(metric.formatWithUnit(sample.value))
                     .font(Theme.Typography.title3)
                     .foregroundStyle(Theme.Colors.textPrimary)
@@ -125,7 +137,7 @@ struct MetricHeroCard: View {
                         .foregroundStyle(metric.accentColor)
                 }
 
-                Spacer(minLength: 0)
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
             }
 
             if analysis.isTodayPartial {
@@ -141,7 +153,10 @@ struct MetricHeroCard: View {
                     Capsule()
                         .fill(Theme.Colors.textPrimary.opacity(0.07))
                     Capsule()
-                        .fill(metric.accentColor.opacity(0.55))
+                        .fill(LinearGradient(
+                            colors: [metric.accentColorSecondary, metric.accentColor],
+                            startPoint: .leading, endPoint: .trailing
+                        ))
                         .frame(width: geometry.size.width * analysis.dayFractionElapsed)
                 }
             }
@@ -190,22 +205,27 @@ struct MetricRangePositionBar: View {
                         .offset(x: bandStart)
 
                     if let marker {
-                        Capsule()
-                            .fill(metric.accentColor)
-                            .frame(width: 3)
-                            .offset(x: min(max(fraction(marker) * width - 1.5, 0), width - 3))
+                        ChartFocusMarker(tint: metric.accentColor)
+                            .offset(x: min(max(fraction(marker) * width - 5.5, 0), max(width - 11, 0)))
                     }
                 }
             }
             .frame(height: 10)
 
-            HStack(spacing: 0) {
-                Text(metric.formatDisplay(minimum))
-                Spacer(minLength: Theme.Spacing.sm)
-                Text("typical \(metric.formatDisplay(typical.lowerBound))–\(metric.formatDisplay(typical.upperBound))")
-                    .foregroundStyle(metric.accentColor)
-                Spacer(minLength: Theme.Spacing.sm)
-                Text(metric.formatDisplay(maximum))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    Text(metric.formatDisplay(minimum))
+                    Spacer(minLength: Theme.Spacing.sm)
+                    Text("Typical \(metric.formatDisplay(typical.lowerBound))–\(metric.formatDisplay(typical.upperBound))")
+                        .foregroundStyle(metric.accentColor)
+                    Spacer(minLength: Theme.Spacing.sm)
+                    Text(metric.formatDisplay(maximum))
+                }
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    Text("Typical \(metric.formatDisplay(typical.lowerBound))–\(metric.formatWithUnit(typical.upperBound))")
+                        .foregroundStyle(metric.accentColor)
+                    Text("Full range \(metric.formatDisplay(minimum))–\(metric.formatWithUnit(maximum))")
+                }
             }
             .font(Theme.Typography.caption2)
             .foregroundStyle(Theme.Colors.textTertiary)
